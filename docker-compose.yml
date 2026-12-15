@@ -1,0 +1,42 @@
+name: spellcheck
+
+services:
+  languagetool:
+    image: erikvl87/languagetool:latest
+    restart: unless-stopped
+    environment:
+      Java_Xms: 256m
+      Java_Xmx: 1g
+      # keep initialised German pipelines (speller init costs ~3.5 s per request otherwise)
+      langtool_pipelineCaching: "true"
+      langtool_pipelinePrewarming: "true"
+      langtool_maxPipelinePoolSize: "3"
+      langtool_pipelineExpireTimeInSeconds: "86400"
+    mem_limit: 1536m
+    networks: [spellcheck]
+
+  app:
+    build:
+      context: ./app
+      target: base
+      network: host  # bridge networks on this Pi have no outbound access
+    restart: unless-stopped
+    depends_on: [languagetool]
+    environment:
+      LT_URL: http://languagetool:8010
+    ports:
+      - "127.0.0.1:8095:8000"
+    mem_limit: 1g
+    networks: [spellcheck]
+
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   command: tunnel --no-autoupdate run
+  #   env_file: .env          # TUNNEL_TOKEN=...
+  #   restart: unless-stopped
+  #   depends_on: [app]
+  #   mem_limit: 256m
+  #   networks: [spellcheck]
+
+networks:
+  spellcheck:
