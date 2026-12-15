@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rechtschreibprüfung</title>
+<style>
+:root{--bg:#f7f7f5;--fg:#1d1d1f;--card:#fff;--mut:#6b6b70;--line:#e2e2e0;--acc:#2456d6;--sp:#d92d20;--gr:#b54708;--st:#6941c6}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececee;--card:#1f1f22;--mut:#9a9aa1;--line:#333338;--acc:#7aa2ff;--sp:#ff6b5e;--gr:#f5a35c;--st:#b39bff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:0 0 16px}h2{font-size:1.15rem;margin-top:32px}
+form,.text,.summary,.issues{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.drop{display:block;border:2px dashed var(--line);border-radius:10px;padding:18px;text-align:center;cursor:pointer;font-weight:600}
+.drop input{display:block;margin:10px auto 0;max-width:100%}.or{color:var(--mut);margin:14px 0 6px}
+textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px}
+select,button,.btn{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:inherit}
+button,.btn{background:var(--acc);color:#fff;border-color:var(--acc);cursor:pointer;text-decoration:none;display:inline-block;font-weight:600}
+.btn.ghost{background:transparent;color:var(--acc)}.hint{color:var(--mut);font-size:.85rem;margin:12px 0 0}
+.alert{background:#fde8e7;color:#7a1610;border-radius:10px;padding:12px 16px;margin-bottom:16px}
+.note{background:#fff4e0;color:#6b3d00;border-radius:10px;padding:12px 16px;margin:12px 0}
+.summary{margin-bottom:12px}.pill{font-size:.85rem;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
+.pill.spelling,.issues .spelling a{color:var(--sp)}.pill.grammar,.issues .grammar a{color:var(--gr)}.pill.style,.issues .style a{color:var(--st)}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.02rem}
+.err{color:inherit;text-decoration:underline wavy;text-decoration-thickness:1.5px;text-underline-offset:3px}
+.err.spelling{text-decoration-color:var(--sp);background:color-mix(in srgb,var(--sp) 10%,transparent)}
+.err.grammar{text-decoration-color:var(--gr);background:color-mix(in srgb,var(--gr) 10%,transparent)}
+.err.style{text-decoration-color:var(--st)}.err sup{font-size:.65em;color:var(--mut);margin-left:1px}
+.issues li{margin:6px 0 10px}.sugg{color:var(--mut);font-size:.92rem}.actions{display:flex;gap:10px;flex-wrap:wrap}
+:target{outline:2px solid var(--acc);border-radius:4px}
+@media print{.actions,form{display:none}}
+</style></head>
+<body><main><h1>Rechtschreibprüfung</h1>
+{{BODY}}
+</main>
+<script>function busy(f){var b=f.querySelector('button');b.disabled=true;b.textContent='Wird geprüft … (Fotos/Scans brauchen etwas länger)';}</script>
+</body></html>
