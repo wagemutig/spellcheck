@@ -21,7 +21,7 @@ docker compose up -d --build        # app also on http://127.0.0.1:8095 for loca
 First check after a (re)start takes ~15–40 s while LanguageTool warms up; after that < 2 s.
 
 Note: Docker bridge networks on this Pi have no outbound internet (and can't reach Tailscale DNS),
-so images build with `network: host` and `cloudflared` runs with `network_mode: host`.
+so images build with `network: host` and `cloudflared` runs with `network_mode: host`; it reaches the app as `app:8000` via `extra_hosts` → `127.0.0.1:8000`.
 
 ## Test
 
