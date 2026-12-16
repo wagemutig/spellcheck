@@ -1,22 +1,27 @@
 """Rechtschreibprüfung: upload -> extract (OCR if needed) -> LanguageTool -> highlighted report.
 Privacy: nothing is stored or logged; files live only in a TemporaryDirectory during the request."""
 import base64
+import csv
 import html
+import io
 import json
 import os
 import tempfile
 import threading
+import time
+from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, File, Form, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from changelog import parse as parse_changelog
 from extract import ExtractError, extract
 from llm import LLMConfig, LLMUnavailable, llm_check, merge
 from lt import LANGS, check
+from store import TABLES, Store, finding_rows
 
 LT_URL = os.environ.get("LT_URL", "http://languagetool:8010").rstrip("/") + "/v2/check"
 MAX_BYTES = 20 * 1024 * 1024
@@ -27,7 +32,31 @@ VERSION = (HERE / "VERSION").read_text().strip()
 CHANGELOG = parse_changelog((HERE / "CHANGELOG.md").read_text(encoding="utf-8"))
 CLIENT = httpx.Client()
 
+DETAIL_DAYS = int(os.environ.get("RETENTION_DETAIL_DAYS", "90"))   # findings context + opt-in texts
+STATS_DAYS = int(os.environ.get("RETENTION_STATS_DAYS", "365"))    # per-check statistics
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
+STORE = Store(os.environ.get("DB_PATH", "/data/spellcheck.db"))
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def _purge_loop():
+    while True:
+        try:
+            STORE.purge(DETAIL_DAYS, STATS_DAYS)
+        except Exception:
+            pass
+        time.sleep(24 * 3600)
+
+
+@app.on_event("startup")
+def start_purge():
+    threading.Thread(target=_purge_loop, daemon=True).start()
+
+
+def user_of(request: Request) -> str:
+    # Set by Cloudflare Access; the only way in from outside is the Access-validated tunnel.
+    return (request.headers.get("cf-access-authenticated-user-email") or "lokal").strip().lower()
 
 
 def _warmup():
@@ -93,7 +122,12 @@ def form_html(lang="de-CH") -> str:
     <label>Sprache <select name="lang">{opts}</select></label>
     <button type="submit">Prüfen</button>
   </div>
-  <p class="hint">Dateien werden nur für die Prüfung verarbeitet und danach sofort gelöscht. Max. 20 MB / 30 Seiten.
+  <label class="consent"><input type="checkbox" name="consent"> Text für die Weiterentwicklung speichern
+    (anonymisiert: bitte Namen entfernen). Wird nach {DETAIL_DAYS} Tagen gelöscht. Nur der Betreiber hat Zugriff.</label>
+  <p class="hint">Hochgeladene Dateien werden sofort nach der Prüfung gelöscht. Für die Auswertung gespeichert werden:
+  Ihre E-Mail-Adresse, Zeitpunkt, Dateityp, Länge, Dauer und die gefundenen Fehler mit kurzem Textausschnitt
+  (bis 5 Wörter davor/danach, {DETAIL_DAYS} Tage; Statistik ohne Text {STATS_DAYS // 30} Monate).
+  Den ganzen Text nur mit Häkchen oben. Zugriff hat nur der Betreiber. Max. 20 MB / 30 Seiten.
   Handschrift wird nicht zuverlässig erkannt.</p>
 </form>"""
 
@@ -142,6 +176,22 @@ def render_report(text: str, matches: list, ocr: bool, lang: str, ai_note: str =
 <ol class="issues">{''.join(items) or '<li>Keine Fehler gefunden. 🎉</li>'}</ol>"""
 
 
+def record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, t_llm, t_total, llm_ok, consent):
+    rows = finding_rows(text, matches)
+    by = lambda key, val: sum(1 for r in rows if r[key] == val)  # noqa: E731
+    check = {"user": user_of(request), "version": VERSION, "lang": lang, "input_type": kind, "pages": pages,
+             "chars": len(text), "words": len(text.split()), "t_extract": round(t_extract, 3),
+             "t_lt": round(t_lt, 3), "t_llm": None if t_llm is None else round(t_llm, 3),
+             "t_total": round(t_total, 3), "llm_ok": llm_ok,
+             "n_lt": by("source", "lt"), "n_ki": by("source", "ki"), "n_both": by("source", "both"),
+             "n_spelling": by("kind", "spelling"), "n_grammar": by("kind", "grammar"),
+             "n_style": by("kind", "style"), "n_ai": by("kind", "ai")}
+    try:
+        STORE.record(check, rows, text=text if consent else None)
+    except Exception:
+        pass  # analytics must never break a check (and never log text)
+
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     return page(form_html())
@@ -165,10 +215,12 @@ def healthz():
 
 
 @app.post("/check", response_class=HTMLResponse)
-def check_route(file: UploadFile | None = File(None), text: str = Form(""), lang: str = Form("de-CH")):
+def check_route(request: Request, file: UploadFile | None = File(None), text: str = Form(""),
+                lang: str = Form("de-CH"), consent: str = Form("")):
+    t0 = time.monotonic()
     if lang not in LANGS:
         lang = "de-CH"
-    ocr = False
+    ocr, kind, pages = False, "paste", None
     if file is not None and file.filename:
         data = file.file.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
@@ -181,32 +233,159 @@ def check_route(file: UploadFile | None = File(None), text: str = Form(""), lang
                 res = extract(p, file.filename)
             except ExtractError as e:
                 return error(str(e), 422)
-        text, ocr = res.text, res.ocr
+        text, ocr, kind, pages = res.text, res.ocr, res.kind, res.pages
+    t_extract = time.monotonic() - t0
     text = (text or "").replace("\r\n", "\n").strip()
     if not text:
         return error("Bitte eine Datei hochladen oder Text einfügen. "
                      "(Falls eine Datei hochgeladen wurde: es konnte kein Text darin gefunden werden.)", 400)
     if len(text) > MAX_CHARS:
         return error("Der Text ist zu lang (max. 200 000 Zeichen).", 413)
-    ai_future = POOL.submit(ai_check, text, lang)  # runs in parallel with LanguageTool
+    def timed_ai():
+        t = time.monotonic()
+        try:
+            return ai_check(text, lang)
+        finally:
+            timings["llm"] = time.monotonic() - t
+
+    timings = {}
+    ai_future = POOL.submit(timed_ai)  # runs in parallel with LanguageTool
+    t_lt = time.monotonic()
     try:
         matches = lt_check(text, lang)
+        t_lt = time.monotonic() - t_lt
     except (httpx.HTTPError, OSError):
         ai_future.cancel()
         return error("Die Rechtschreibprüfung ist gerade nicht erreichbar. Bitte in einer Minute nochmals versuchen.", 503)
-    ai_note = ""
+    ai_note, llm_ok = "", None
     try:
         ai = ai_future.result()
         if ai is not None:
             matches = merge(matches, ai)
+            llm_ok = 1
     except Exception:  # LLMUnavailable, timeouts, anything: fall back to LanguageTool only
+        llm_ok = 0
         ai_note = ('<div class="note">KI-Prüfung momentan nicht verfügbar – '
                    'angezeigt werden nur die Ergebnisse der Regelprüfung.</div>')
 
     report = render_report(text, matches, ocr, lang, ai_note)
+    record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, timings.get("llm"),
+                 time.monotonic() - t0, llm_ok, consent == "on")
     standalone = (HERE / "index.html").read_text(encoding="utf-8").replace("{{BODY}}", report).replace("{{CHROME}}", "")
     b64 = base64.b64encode(standalone.encode("utf-8")).decode()
     actions = (f'<p class="actions"><a class="btn" download="Rechtschreibbericht.html" '
                f'href="data:text/html;charset=utf-8;base64,{b64}">Bericht herunterladen</a> '
                f'<a class="btn ghost" href="/">Neue Prüfung</a></p>')
     return page(actions + report)
+
+
+# ---------------------------------------------------------------- admin (operator only)
+
+def _is_admin(request: Request) -> bool:
+    return user_of(request) in ADMIN_EMAILS
+
+
+def _same_origin(request: Request) -> bool:
+    origin = request.headers.get("origin")
+    return not origin or urlparse(origin).netloc == request.headers.get("host", "")
+
+
+def _forbidden():
+    return HTMLResponse("<h1>403</h1><p>Kein Zugriff.</p>", status_code=403)
+
+
+def _table(head, rows):
+    th = "".join(f"<th>{html.escape(str(h))}</th>" for h in head)
+    trs = "".join("<tr>" + "".join(f"<td>{'' if v is None else html.escape(str(v))}</td>" for v in r) + "</tr>"
+                  for r in rows)
+    return f'<div class="tbl"><table><thead><tr>{th}</tr></thead><tbody>{trs or "<tr><td>–</td></tr>"}</tbody></table></div>'
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin(request: Request):
+    if not _is_admin(request):
+        return _forbidden()
+    q = STORE.query
+    total = q("SELECT COUNT(*), COUNT(DISTINCT user), COALESCE(SUM(words),0) FROM checks")[0]
+    per_day = q("SELECT substr(ts,1,10) d, user, COUNT(*) FROM checks GROUP BY d, user ORDER BY d DESC, 3 DESC LIMIT 60")
+    types = q("SELECT input_type, COUNT(*), ROUND(AVG(words)), ROUND(AVG(pages),1) FROM checks GROUP BY 1 ORDER BY 2 DESC")
+    timing = q("SELECT input_type, ROUND(AVG(t_extract),2), ROUND(AVG(t_lt),2), ROUND(AVG(t_llm),2), "
+               "ROUND(AVG(t_total),2), ROUND(MAX(t_total),2) FROM checks GROUP BY 1 ORDER BY 1")
+    src = q("SELECT COALESCE(SUM(n_lt),0), COALESCE(SUM(n_ki),0), COALESCE(SUM(n_both),0), "
+            "SUM(llm_ok=1), SUM(llm_ok=0) FROM checks")[0]
+    top_words = q("SELECT flagged, source, COUNT(*) c, MAX(suggestion) FROM findings GROUP BY flagged, source "
+                  "ORDER BY c DESC LIMIT 25")
+    top_rules = q("SELECT rule, category, source, COUNT(*) c FROM findings GROUP BY rule, category, source "
+                  "ORDER BY c DESC LIMIT 25")
+    ki_only = q("SELECT f.ts, c.user, f.before, f.flagged, f.after, f.suggestion, f.category FROM findings f "
+                "JOIN checks c ON c.id=f.check_id WHERE f.source='ki' ORDER BY f.id DESC LIMIT 100")
+    texts = q("SELECT id, ts, user, text FROM texts ORDER BY id DESC LIMIT 100")
+    users = [r[0] for r in q("SELECT DISTINCT user FROM checks ORDER BY 1")]
+
+    def ctx(rows):
+        return [(ts, u, f"…{b} [{fl}] {a}…", sug, cat) for ts, u, b, fl, a, sug, cat in rows]
+
+    text_items = "".join(
+        f'<details class="txt"><summary>#{i} · {html.escape(ts)} · {html.escape(u)} · {len(t.split())} Wörter</summary>'
+        f'<pre>{html.escape(t)}</pre><form method="post" action="/admin/texts/{i}/delete" '
+        f'onsubmit="return confirm(\'Text #{i} löschen?\')"><button class="danger">Löschen</button></form></details>'
+        for i, ts, u, t in texts) or "<p>Keine gespeicherten Texte.</p>"
+    exports = " · ".join(f'{t}: <a href="/admin/export/{t}.csv">CSV</a> <a href="/admin/export/{t}.json">JSON</a>'
+                         for t in TABLES)
+    opts = "".join(f'<option>{html.escape(u)}</option>' for u in users)
+    body = f"""
+<h2>Auswertung</h2>
+<div class="summary"><b>{total[0]}</b> Prüfungen · <b>{total[1]}</b> Personen · <b>{total[2]}</b> Wörter geprüft ·
+  Treffer: <span class="pill spelling">{src[0]} nur Regelprüfung</span> <span class="pill ai">{src[1]} nur KI</span>
+  <span class="pill grammar">{src[2]} beide</span> · KI verfügbar {src[3] or 0}× / nicht verfügbar {src[4] or 0}×</div>
+<p class="hint">Daten liegen nur auf dem Pi. Fundstellen und gespeicherte Texte werden nach {DETAIL_DAYS} Tagen gelöscht,
+Statistik nach {STATS_DAYS} Tagen. Export: {exports}</p>
+<h3>Prüfungen pro Tag und Person</h3>{_table(["Tag", "Person", "Prüfungen"], per_day)}
+<h3>Eingabearten</h3>{_table(["Art", "Anzahl", "Ø Wörter", "Ø Seiten"], types)}
+<h3>Dauer (Sekunden, Durchschnitt)</h3>{_table(["Art", "Extraktion/OCR", "Regelprüfung", "KI", "Total", "Max. Total"], timing)}
+<h3>Häufigste markierte Stellen</h3>{_table(["Stelle", "Quelle", "Anzahl", "Vorschlag"], top_words)}
+<h3>Häufigste Regeln</h3>{_table(["Regel", "Kategorie", "Quelle", "Anzahl"], top_rules)}
+<h3>Nur von der KI gefunden (neueste 100)</h3>{_table(["Zeit", "Person", "Kontext", "Vorschlag", "Kategorie"], ctx(ki_only))}
+<h3>Gespeicherte Texte (mit Zustimmung)</h3>{text_items}
+<h3>Daten einer Person löschen</h3>
+<form method="post" action="/admin/delete-user" class="row"
+      onsubmit="return confirm('Alle Daten dieser Person endgültig löschen?')">
+  <select name="user">{opts}</select><button class="danger">Alle Daten löschen</button></form>
+<p><a class="btn ghost" href="/">Zur Prüfung</a></p>"""
+    return page(body)
+
+
+@app.get("/admin/export/{name}")
+def admin_export(name: str, request: Request):
+    if not _is_admin(request):
+        return _forbidden()
+    table, _, fmt = name.partition(".")
+    if table not in TABLES or fmt not in ("csv", "json"):
+        return Response(status_code=404)
+    cols, rows = STORE.export(table)
+    stamp = time.strftime("%Y%m%d")
+    disp = {"Content-Disposition": f'attachment; filename="spellcheck-{table}-{stamp}.{fmt}"'}
+    if fmt == "json":
+        data = json.dumps([dict(zip(cols, r)) for r in rows], ensure_ascii=False, indent=1)
+        return Response(data, media_type="application/json", headers=disp)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(cols)
+    w.writerows(rows)
+    return Response(buf.getvalue(), media_type="text/csv; charset=utf-8", headers=disp)
+
+
+@app.post("/admin/delete-user")
+def admin_delete_user(request: Request, user: str = Form(...)):
+    if not _is_admin(request) or not _same_origin(request):
+        return _forbidden()
+    STORE.delete_user(user.strip().lower())
+    return RedirectResponse("/admin", status_code=303)
+
+
+@app.post("/admin/texts/{text_id}/delete")
+def admin_delete_text(text_id: int, request: Request):
+    if not _is_admin(request) or not _same_origin(request):
+        return _forbidden()
+    STORE.delete_text(text_id)
+    return RedirectResponse("/admin", status_code=303)

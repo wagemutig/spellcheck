@@ -3,6 +3,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import os
+import tempfile
+
+# analytics DB for tests (main.py opens it at import time)
+os.environ.setdefault("DB_PATH", os.path.join(tempfile.mkdtemp(prefix="sc-test-"), "t.db"))
+os.environ.setdefault("ADMIN_EMAILS", "admin@example.org")
+
 import shutil
 import subprocess
 
