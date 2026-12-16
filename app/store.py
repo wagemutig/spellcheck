@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS checks (
   pages INTEGER, chars INTEGER, words INTEGER,
   t_extract REAL, t_lt REAL, t_llm REAL, t_total REAL, llm_ok INTEGER,
   n_lt INTEGER, n_ki INTEGER, n_both INTEGER, n_spelling INTEGER, n_grammar INTEGER, n_style INTEGER, n_ai INTEGER,
-  typography INTEGER, n_typo INTEGER);
+  typography INTEGER, n_typo INTEGER, est_total REAL);
 CREATE TABLE IF NOT EXISTS findings (
   id INTEGER PRIMARY KEY, check_id INTEGER NOT NULL REFERENCES checks(id) ON DELETE CASCADE, ts TEXT NOT NULL,
   source TEXT, rule TEXT, category TEXT, kind TEXT, flagged TEXT, before TEXT, after TEXT, suggestion TEXT);
@@ -20,7 +20,7 @@ CREATE INDEX IF NOT EXISTS idx_checks_ts ON checks(ts);
 CREATE INDEX IF NOT EXISTS idx_findings_check ON findings(check_id);
 """
 CHECK_COLS = ["user", "version", "lang", "input_type", "pages", "chars", "words", "t_extract", "t_lt", "t_llm",
-              "t_total", "llm_ok", "n_lt", "n_ki", "n_both", "n_spelling", "n_grammar", "n_style", "n_ai", "typography", "n_typo"]
+              "t_total", "llm_ok", "n_lt", "n_ki", "n_both", "n_spelling", "n_grammar", "n_style", "n_ai", "typography", "n_typo", "est_total"]
 FINDING_COLS = ["source", "rule", "category", "kind", "flagged", "before", "after", "suggestion"]
 TABLES = ("checks", "findings", "texts")
 
@@ -55,9 +55,9 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
         have = {r[1] for r in self.db.execute("PRAGMA table_info(checks)")}
-        for col in ("typography", "n_typo"):  # migrate databases created by 1.3.0
+        for col in ("typography", "n_typo", "est_total"):  # migrate databases created by 1.3.0
             if col not in have:
-                self.db.execute(f"ALTER TABLE checks ADD COLUMN {col} INTEGER")
+                self.db.execute(f"ALTER TABLE checks ADD COLUMN {col} {'REAL' if col == 'est_total' else 'INTEGER'}")
 
     def query(self, sql, args=()):
         with self.lock:

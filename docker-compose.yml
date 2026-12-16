@@ -6,13 +6,13 @@ services:
     restart: unless-stopped
     environment:
       Java_Xms: 256m
-      Java_Xmx: 1g
+      Java_Xmx: 1536m
       # keep initialised German pipelines (speller init costs ~3.5 s per request otherwise)
       langtool_pipelineCaching: "true"
       langtool_pipelinePrewarming: "true"
-      langtool_maxPipelinePoolSize: "3"
+      langtool_maxPipelinePoolSize: "8"
       langtool_pipelineExpireTimeInSeconds: "86400"
-    mem_limit: 1536m
+    mem_limit: 2560m
     ports:
       - "127.0.0.1:8010:8010"   # app runs on the host network and reaches LT here
     networks: [spellcheck]
