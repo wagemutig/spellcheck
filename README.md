@@ -23,11 +23,16 @@ First check after a (re)start takes ~15–40 s while LanguageTool warms up; afte
 Note: Docker bridge networks on this Pi have no outbound internet (and can't reach Tailscale DNS),
 so images build with `network: host` and `cloudflared` runs with `network_mode: host`; it reaches the app as `app:8000` via `extra_hosts` → `127.0.0.1:8000`.
 
+## Versionen
+
+Version in `app/VERSION`, Änderungen in `app/CHANGELOG.md` (Keep a Changelog). Die Seite zeigt nach einem Update einmalig ein «Was ist neu»-Fenster (localStorage, keine Cookies) und unter `/changelog` die Versionshistorie. Bei jedem Release: VERSION erhöhen, CHANGELOG-Eintrag ergänzen, taggen.
+
 ## Test
 
 ```sh
 scripts/test.sh     # unit tests (pytest, inside the app image)
 scripts/smoke.sh    # end-to-end against the running stack: txt, docx, text pdf, scanned pdf, photo, png
+docker compose run --rm -T -v ./app/tests:/app/tests:ro -v ./scripts:/scripts:ro app python /scripts/eval.py  # LT vs. LLM on tricky sentences
 ```
 
 ## Update

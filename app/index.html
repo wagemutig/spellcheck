@@ -2,8 +2,8 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rechtschreibprüfung</title>
 <style>
-:root{--bg:#f7f7f5;--fg:#1d1d1f;--card:#fff;--mut:#6b6b70;--line:#e2e2e0;--acc:#2456d6;--sp:#d92d20;--gr:#b54708;--st:#6941c6}
-@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececee;--card:#1f1f22;--mut:#9a9aa1;--line:#333338;--acc:#7aa2ff;--sp:#ff6b5e;--gr:#f5a35c;--st:#b39bff}}
+:root{--bg:#f7f7f5;--fg:#1d1d1f;--card:#fff;--mut:#6b6b70;--line:#e2e2e0;--acc:#2456d6;--sp:#d92d20;--gr:#b54708;--st:#6941c6;--ai:#0e7c86}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececee;--card:#1f1f22;--mut:#9a9aa1;--line:#333338;--acc:#7aa2ff;--sp:#ff6b5e;--gr:#f5a35c;--st:#b39bff;--ai:#4fd1c5}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:860px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:0 0 16px}h2{font-size:1.15rem;margin-top:32px}
 form,.text,.summary,.issues{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
@@ -17,18 +17,36 @@ button,.btn{background:var(--acc);color:#fff;border-color:var(--acc);cursor:poin
 .alert{background:#fde8e7;color:#7a1610;border-radius:10px;padding:12px 16px;margin-bottom:16px}
 .note{background:#fff4e0;color:#6b3d00;border-radius:10px;padding:12px 16px;margin:12px 0}
 .summary{margin-bottom:12px}.pill{font-size:.85rem;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
-.pill.spelling,.issues .spelling a{color:var(--sp)}.pill.grammar,.issues .grammar a{color:var(--gr)}.pill.style,.issues .style a{color:var(--st)}
+.pill.spelling,.issues .spelling a{color:var(--sp)}.pill.grammar,.issues .grammar a{color:var(--gr)}.pill.style,.issues .style a{color:var(--st)}.pill.ai,.issues .ai a,.tag{color:var(--ai)}
+.tag{font-size:.75rem;font-weight:700;border:1px solid currentColor;border-radius:4px;padding:0 4px}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.02rem}
 .err{color:inherit;text-decoration:underline wavy;text-decoration-thickness:1.5px;text-underline-offset:3px}
 .err.spelling{text-decoration-color:var(--sp);background:color-mix(in srgb,var(--sp) 10%,transparent)}
 .err.grammar{text-decoration-color:var(--gr);background:color-mix(in srgb,var(--gr) 10%,transparent)}
-.err.style{text-decoration-color:var(--st)}.err sup{font-size:.65em;color:var(--mut);margin-left:1px}
+.err.style{text-decoration-color:var(--st)}
+.err.ai{text-decoration-color:var(--ai);text-decoration-style:dotted;background:color-mix(in srgb,var(--ai) 12%,transparent)}.err sup{font-size:.65em;color:var(--mut);margin-left:1px}
 .issues li{margin:6px 0 10px}.sugg{color:var(--mut);font-size:.92rem}.actions{display:flex;gap:10px;flex-wrap:wrap}
+footer{margin-top:40px;color:var(--mut);font-size:.85rem;text-align:center}footer a{color:inherit}
+dialog{max-width:560px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);padding:20px 22px}
+dialog form{background:none;border:0;padding:0;margin-top:14px;text-align:right}dialog h2{margin-top:0}
+dialog::backdrop{background:rgba(0,0,0,.45)}dialog h3{margin:14px 0 4px;font-size:1rem}dialog h4,.release h4{margin:10px 0 2px;font-size:.95rem}
+dialog ul,.release ul{margin:4px 0 8px;padding-left:20px}#whatsnew-body{max-height:60vh;overflow:auto}
+.release{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px 16px 8px;margin:12px 0}.release small{color:var(--mut);font-weight:400}
 :target{outline:2px solid var(--acc);border-radius:4px}
 @media print{.actions,form{display:none}}
 </style></head>
 <body><main><h1>Rechtschreibprüfung</h1>
 {{BODY}}
+{{CHROME}}
 </main>
-<script>function busy(f){var b=f.querySelector('button');b.disabled=true;b.textContent='Wird geprüft … (Fotos/Scans brauchen etwas länger)';}</script>
+<script>function busy(f){var b=f.querySelector('button');b.disabled=true;b.textContent='Wird geprüft … (Fotos/Scans brauchen etwas länger)';}
+(function(){var d=document.getElementById('whatsnew'),s=document.getElementById('release-notes');
+if(!d||!s||!d.showModal)return;var cur=s.dataset.version,seen=null,K='spellcheck_seen_version';
+try{seen=localStorage.getItem(K)}catch(e){}if(seen===cur)return;
+function k(v){return (v||'0').split('.').map(Number)}function gt(a,b){a=k(a);b=k(b);for(var i=0;i<3;i++){if((a[i]||0)!==(b[i]||0))return (a[i]||0)>(b[i]||0)}return false}
+var all=JSON.parse(s.textContent),show=seen?all.filter(function(e){return gt(e.version,seen)}):all.slice(0,1);
+function save(){try{localStorage.setItem(K,cur)}catch(e){}}if(!show.length){save();return}
+document.getElementById('whatsnew-body').innerHTML=show.map(function(e){return '<h3>Version '+e.version+' <small>'+e.date+'</small></h3>'+e.html}).join('');
+d.addEventListener('close',save);d.showModal();})();
+</script>
 </body></html>
