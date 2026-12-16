@@ -6,7 +6,7 @@ COPY requirements.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 RUN useradd -r -u 10001 -m app
 WORKDIR /app
-COPY extract.py lt.py llm.py main.py index.html ./
+COPY extract.py lt.py llm.py changelog.py main.py index.html VERSION CHANGELOG.md ./
 USER app
 ENV PYTHONDONTWRITEBYTECODE=1 OMP_THREAD_LIMIT=2
 EXPOSE 8000

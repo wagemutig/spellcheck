@@ -2,6 +2,7 @@
 Privacy: nothing is stored or logged; files live only in a TemporaryDirectory during the request."""
 import base64
 import html
+import json
 import os
 import tempfile
 import threading
@@ -12,6 +13,7 @@ import httpx
 from fastapi import FastAPI, File, Form, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from changelog import parse as parse_changelog
 from extract import ExtractError, extract
 from llm import LLMConfig, LLMUnavailable, llm_check, merge
 from lt import LANGS, check
@@ -21,6 +23,8 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_CHARS = 200_000
 BUSY = threading.Semaphore(2)  # OCR is CPU heavy on a Pi
 HERE = Path(__file__).parent
+VERSION = (HERE / "VERSION").read_text().strip()
+CHANGELOG = parse_changelog((HERE / "CHANGELOG.md").read_text(encoding="utf-8"))
 CLIENT = httpx.Client()
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -58,9 +62,22 @@ def ai_check(text, lang):
     return llm_check(text, lang, client=CLIENT, cfg=LLM_CFG)
 
 
+def chrome() -> str:
+    """Footer with version + 'Was ist neu' dialog data (not part of the downloadable report)."""
+    notes = json.dumps([{k: e[k] for k in ("version", "date", "html")} for e in CHANGELOG], ensure_ascii=False)
+    notes = notes.replace("</", "<\\/")  # keep the JSON from closing the script tag
+    return f"""
+<footer>Version {html.escape(VERSION)} · <a href="/changelog">Versionshistorie</a></footer>
+<dialog id="whatsnew" aria-labelledby="whatsnew-title">
+  <h2 id="whatsnew-title">Was ist neu</h2><div id="whatsnew-body"></div>
+  <form method="dialog"><button type="submit" autofocus>Verstanden</button></form>
+</dialog>
+<script id="release-notes" type="application/json" data-version="{html.escape(VERSION)}">{notes}</script>"""
+
+
 def page(body: str, status: int = 200) -> HTMLResponse:
     tpl = (HERE / "index.html").read_text(encoding="utf-8")
-    return HTMLResponse(tpl.replace("{{BODY}}", body), status_code=status)
+    return HTMLResponse(tpl.replace("{{BODY}}", body).replace("{{CHROME}}", chrome()), status_code=status)
 
 
 def form_html(lang="de-CH") -> str:
@@ -130,6 +147,18 @@ def index():
     return page(form_html())
 
 
+@app.get("/version")
+def version():
+    return JSONResponse({"version": VERSION})
+
+
+@app.get("/changelog", response_class=HTMLResponse)
+def changelog():
+    items = "".join(f'<section class="release"><h2>Version {html.escape(e["version"])}'
+                    f' <small>{html.escape(e["date"])}</small></h2>{e["html"]}</section>' for e in CHANGELOG)
+    return page(f'<h2>Versionshistorie</h2>{items}<p><a class="btn ghost" href="/">Zurück zur Prüfung</a></p>')
+
+
 @app.get("/healthz")
 def healthz():
     return JSONResponse({"status": "ok"})
@@ -175,7 +204,7 @@ def check_route(file: UploadFile | None = File(None), text: str = Form(""), lang
                    'angezeigt werden nur die Ergebnisse der Regelprüfung.</div>')
 
     report = render_report(text, matches, ocr, lang, ai_note)
-    standalone = (HERE / "index.html").read_text(encoding="utf-8").replace("{{BODY}}", report)
+    standalone = (HERE / "index.html").read_text(encoding="utf-8").replace("{{BODY}}", report).replace("{{CHROME}}", "")
     b64 = base64.b64encode(standalone.encode("utf-8")).decode()
     actions = (f'<p class="actions"><a class="btn" download="Rechtschreibbericht.html" '
                f'href="data:text/html;charset=utf-8;base64,{b64}">Bericht herunterladen</a> '
