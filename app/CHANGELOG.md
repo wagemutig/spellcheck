@@ -2,6 +2,10 @@
 
 Alle wichtigen Änderungen an der Rechtschreibprüfung. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.2.1] – 2026-12-16
+### Intern
+- Projektdokumentation (README mit Architektur- und Datenschutzübersicht) überarbeitet.
+
 ## [1.2.0] – 2026-12-16
 ### Neu
 - **Was ist neu**: Nach einem Update zeigt die Seite beim ersten Besuch kurz die Neuerungen an.
