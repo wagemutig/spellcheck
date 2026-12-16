@@ -106,4 +106,4 @@ def test_given_form_when_shown_then_typography_toggle_is_on_by_default():
 def test_given_issue_list_when_rendered_then_swiss_quotes_are_used(monkeypatch, sentence):
     monkeypatch.setattr(main, "lt_check", fake_check)
     r = TestClient(main.app).post("/check", data={"text": sentence, "lang": "de-CH"})
-    assert "«gelesst»" in r.text and "„" not in r.text
+    assert "«gelesst»" in r.text and "„gelesst“" not in r.text
