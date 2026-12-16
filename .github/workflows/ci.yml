@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop, "feature/**", "bugfix/**", "release/**", "hotfix/**", "docs/**"]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: System packages (OCR + PDF tools)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-deu poppler-utils fonts-dejavu-core
+      - name: Python packages
+        run: pip install -r app/requirements.txt pytest==8.3.4
+      - name: Unit tests (LanguageTool and LLM are mocked)
+        working-directory: app
+        run: python -m pytest -q -p no:cacheprovider tests
