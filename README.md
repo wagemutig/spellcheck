@@ -44,6 +44,7 @@ usage data stays on the Pi for a limited time (see [Privacy](#privacy)), and the
 | ⌨️ **Swiss typography** | «…»/‹…›, ss not ß, en dash –, apostrophe ’, …, 10’000, 5 %, CHF 20.–; LanguageTool typography rules too. Toggle «Typografie prüfen (Schweizer Regeln)», remembered per browser |
 | ✍️ **Checks** | LanguageTool 6.x (`de-CH` default, no «ß») plus an AI second pass (Qwen3-Coder-30B on Saraswati) |
 | 🖍️ **Result** | Highlighted text, hover tooltips, numbered issue list with suggestions, **Bericht herunterladen** (self-contained HTML) |
+| ⏱️ **Progress** | Upload %, step list (OCR «Seite x von y», LanguageTool, KI, Ergebnis), overall bar and «noch ca. 20 s» estimate from analytics medians, refined live. Works without JavaScript too (plain POST) |
 | 🆕 **Was ist neu** | Pop-up with release notes after each update, full history at `/changelog` |
 | 🔐 **Access** | Cloudflare Access email code, allow-listed teachers only |
 | 📊 **Analytics** | `/admin` for the operator: checks per day/user, timings, rules vs. KI hits, KI-only findings, opt-in texts, CSV/JSON export |
@@ -127,6 +128,17 @@ sequenceDiagram
     A->>A: map findings to offsets, merge, render
     A-->>B: highlighted page + downloadable report
     Note over A: temp dir deleted, nothing logged
+```
+
+**Progress and time estimate:** the browser posts to `/check/start` (upload progress via XHR), then polls
+`/check/status/{id}` every 500 ms and finally opens `/check/result/{id}` (served once). Jobs live in memory only,
+belong to the Access user, expire after 10 minutes, max. 2 per user and 6 overall.
+
+```
+ estimate = base + remaining pages × s/page (observed so far, else median of past checks, else default)
+          + max(LanguageTool, KI) per 1000 words  − time already spent checking
+          + 30 s if LanguageTool is still warming up after a restart
+ /admin «Schätzgenauigkeit»: estimate vs. actual per input type
 ```
 
 **Which extractor runs:**
@@ -242,7 +254,7 @@ Still missed: *«Der Lehrer gab den Schüler eine gute Note.»* (dative).
 | Service | Where | Memory |
 |---|---|---|
 | app (FastAPI) | host network, `127.0.0.1:8000` | ~50 MB (limit 1 GB) |
-| LanguageTool | bridge network, published on `127.0.0.1:8010`, pipeline caching on | ~1.3 GB (limit 1.5 GB) |
+| LanguageTool | bridge network, published on `127.0.0.1:8010`, pipeline caching (pool 8, all language × typography combos pre-warmed) | ~1.9 GB (limit 2.5 GB) |
 | cloudflared | host network, `app` → `127.0.0.1` via `extra_hosts` | ~20 MB (limit 256 MB) |
 | AI model | Saraswati LiteLLM over Tailscale, key alias `spellcheck` (qwen-coder only, 20 req/min, 2 parallel) | on Saraswati |
 
