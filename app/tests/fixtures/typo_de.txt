@@ -1,0 +1,16 @@
+# Satz<TAB>fehlerhafte Stelle (leer = korrekt). Typografie de-CH.
+Er sagte: „Hallo zusammen“.	„
+Sie rief: "Kommt sofort!"	"
+Die Straße ist lang.	Straße
+Wie geht's dir heute?	'
+Wir kommen - wenn es passt - morgen.	 - 
+Die Pause dauert 10-15 Minuten.	10-15
+Und dann war es vorbei...	...
+Am Anlass waren 25000 Personen.	25000
+Die Preise stiegen um 5%.	5%
+Der Eintritt kostet 20 CHF.	20 CHF
+Er sagte: « Hallo ».	« 
+Er sagte: «Hallo, ‹Peter›.»	
+Die Strasse ist 10 km lang und kostet CHF 20.–.	
+Siehe https://example.org/a-b...c für Details.	
+Im Jahr 2026 kamen 4500 Personen – mehr als 2025.	

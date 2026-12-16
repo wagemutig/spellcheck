@@ -11,6 +11,7 @@ import httpx
 sys.path.insert(0, "/app")
 from llm import LLMConfig, LLMUnavailable, llm_check  # noqa: E402
 from lt import check  # noqa: E402
+from typo import apply as apply_typography  # noqa: E402
 
 rows = []
 for line in open("/app/tests/fixtures/tricky_de.txt", encoding="utf-8"):
@@ -59,3 +60,26 @@ for model in (sys.argv[1:] or ([base.model] if base else [])):
     print(f"  combined LT+{model}: caught {len(lt_caught | c)}/{n_err}")
     missed = [rows[i][0] for i in range(len(rows)) if rows[i][1] and i not in (lt_caught | c)]
     if missed: print("  still missed:", *missed, sep="\n    ")
+
+
+# --- typography (toggle on vs off) -------------------------------------------------------------
+trows = []
+for line in open("/app/tests/fixtures/typo_de.txt", encoding="utf-8"):
+    if line.startswith("#") or not line.strip():
+        continue
+    sent, _, wrong = line.rstrip("\n").partition("\t")
+    trows.append((sent, wrong))
+for on in (True, False):
+    caught = fp = 0
+    for sent, wrong in trows:
+        m = check(sent, "de-CH", client=client, url=lt_url, typography=on)
+        m = apply_typography(sent, m, "paste") if on else [x for x in m if x["kind"] != "typo"]
+        m = [x for x in m if x["kind"] == "typo"]
+        if wrong:
+            a = sent.find(wrong); b = a + len(wrong)
+            caught += any(x["offset"] < b and a < x["offset"] + x["length"] for x in m)
+        elif m:
+            fp += 1
+            print("  typography false positive:", sent, [(sent[x["offset"]:x["offset"] + x["length"]], x["rule"]) for x in m])
+    n_e = sum(1 for _, w in trows if w)
+    print(f"Typography {'ON ' if on else 'OFF'}: caught {caught}/{n_e}, false positives {fp}/{len(trows) - n_e}")

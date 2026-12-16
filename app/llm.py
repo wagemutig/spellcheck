@@ -25,6 +25,8 @@ Regeln:
   {{"fehler": "den Schüler eine", "korrektur": "dem Schüler eine"}}, {{"fehler": "zusammen fassen", "korrektur": "zusammenfassen"}},
   {{"fehler": "Das schreiben", "korrektur": "Das Schreiben"}}.
 - Konjunktiv I in indirekter Rede (z. B. «sie habe», «er komme») ist korrekt. Zeitangaben wie «morgen», «heute» klein.
+- Typografie (Anführungszeichen, Apostrophe, Striche, Leerzeichen, Zahlenformat) NICHT beurteilen –
+  das prüft ein anderes Werkzeug. Schlage nie «„“» oder «ß» vor, wenn die Region die Schweiz ist.
 - Keine Stilverbesserungen, keine Umformulierungen, korrekten Text nicht ändern. Im Zweifel nichts melden.
 - "fehler" muss eine exakte, zusammenhängende Zeichenfolge aus dem Text sein (so kurz wie möglich, aber eindeutig).
 - Antworte NUR mit einem JSON-Array, ohne Erklärtext:
@@ -118,4 +120,6 @@ def llm_check(text: str, lang: str, *, client: httpx.Client, cfg: LLMConfig) -> 
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
             raise LLMUnavailable() from e
         out.extend(locate(chunk, off, parse_findings(content)))
+    if lang == "de-CH":  # never let the model reintroduce German quotes or ß
+        out = [m for m in out if not any(re.search(r"[„“‚‘]|ß", r) for r in m["replacements"])]
     return out

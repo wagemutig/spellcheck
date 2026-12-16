@@ -2,8 +2,8 @@
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rechtschreibprüfung</title>
 <style>
-:root{--bg:#f7f7f5;--fg:#1d1d1f;--card:#fff;--mut:#6b6b70;--line:#e2e2e0;--acc:#2456d6;--sp:#d92d20;--gr:#b54708;--st:#6941c6;--ai:#0e7c86}
-@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececee;--card:#1f1f22;--mut:#9a9aa1;--line:#333338;--acc:#7aa2ff;--sp:#ff6b5e;--gr:#f5a35c;--st:#b39bff;--ai:#4fd1c5}}
+:root{--bg:#f7f7f5;--fg:#1d1d1f;--card:#fff;--mut:#6b6b70;--line:#e2e2e0;--acc:#2456d6;--sp:#d92d20;--gr:#b54708;--st:#6941c6;--ai:#0e7c86;--ty:#c11574}
+@media (prefers-color-scheme:dark){:root{--bg:#161618;--fg:#ececee;--card:#1f1f22;--mut:#9a9aa1;--line:#333338;--acc:#7aa2ff;--sp:#ff6b5e;--gr:#f5a35c;--st:#b39bff;--ai:#4fd1c5;--ty:#f670c7}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:860px;margin:0 auto;padding:24px 16px 64px}h1{font-size:1.6rem;margin:0 0 16px}h2{font-size:1.15rem;margin-top:32px}
 form,.text,.summary,.issues{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
@@ -17,13 +17,14 @@ button,.btn{background:var(--acc);color:#fff;border-color:var(--acc);cursor:poin
 .alert{background:#fde8e7;color:#7a1610;border-radius:10px;padding:12px 16px;margin-bottom:16px}
 .note{background:#fff4e0;color:#6b3d00;border-radius:10px;padding:12px 16px;margin:12px 0}
 .summary{margin-bottom:12px}.pill{font-size:.85rem;padding:2px 8px;border-radius:99px;border:1px solid currentColor;white-space:nowrap}
-.pill.spelling,.issues .spelling a{color:var(--sp)}.pill.grammar,.issues .grammar a{color:var(--gr)}.pill.style,.issues .style a{color:var(--st)}.pill.ai,.issues .ai a,.tag{color:var(--ai)}
+.pill.spelling,.issues .spelling a{color:var(--sp)}.pill.grammar,.issues .grammar a{color:var(--gr)}.pill.style,.issues .style a{color:var(--st)}.pill.ai,.issues .ai a,.tag{color:var(--ai)}.pill.typo,.issues .typo a{color:var(--ty)}
 .tag{font-size:.75rem;font-weight:700;border:1px solid currentColor;border-radius:4px;padding:0 4px}
 .text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1.02rem}
 .err{color:inherit;text-decoration:underline wavy;text-decoration-thickness:1.5px;text-underline-offset:3px}
 .err.spelling{text-decoration-color:var(--sp);background:color-mix(in srgb,var(--sp) 10%,transparent)}
 .err.grammar{text-decoration-color:var(--gr);background:color-mix(in srgb,var(--gr) 10%,transparent)}
 .err.style{text-decoration-color:var(--st)}
+.err.typo{text-decoration-color:var(--ty);text-decoration-style:dashed;background:color-mix(in srgb,var(--ty) 9%,transparent)}
 .err.ai{text-decoration-color:var(--ai);text-decoration-style:dotted;background:color-mix(in srgb,var(--ai) 12%,transparent)}.err sup{font-size:.65em;color:var(--mut);margin-left:1px}
 .issues li{margin:6px 0 10px}.sugg{color:var(--mut);font-size:.92rem}.actions{display:flex;gap:10px;flex-wrap:wrap}
 footer{margin-top:40px;color:var(--mut);font-size:.85rem;text-align:center}footer a{color:inherit}
@@ -45,6 +46,9 @@ details.txt pre{white-space:pre-wrap;font:inherit;font-size:.92rem}button.danger
 {{CHROME}}
 </main>
 <script>function busy(f){var b=f.querySelector('button');b.disabled=true;b.textContent='Wird geprüft … (Fotos/Scans brauchen etwas länger)';}
+(function(){var c=document.getElementById('typo');if(!c)return;var K='spellcheck_typo';
+try{var v=localStorage.getItem(K);if(v!==null)c.checked=v==='1'}catch(e){}
+c.addEventListener('change',function(){try{localStorage.setItem(K,c.checked?'1':'0')}catch(e){}});})();
 (function(){var d=document.getElementById('whatsnew'),s=document.getElementById('release-notes');
 if(!d||!s||!d.showModal)return;var cur=s.dataset.version,seen=null,K='spellcheck_seen_version';
 try{seen=localStorage.getItem(K)}catch(e){}if(seen===cur)return;
