@@ -11,10 +11,10 @@ OTHER = {"Cf-Access-Authenticated-User-Email": "teacher@example.org"}
 def clean(monkeypatch):
     for t in ("findings", "texts", "checks"):
         main.STORE.query(f"DELETE FROM {t}")
-    monkeypatch.setattr(main, "lt_check", lambda text, lang: [
+    monkeypatch.setattr(main, "lt_check", lambda text, lang, **k: [
         {"offset": 0, "length": 3, "message": "m", "replacements": ["Ich"],
          "kind": "spelling", "category": "Tippfehler", "rule": "R"}])
-    monkeypatch.setattr(main, "ai_check", lambda text, lang: [])
+    monkeypatch.setattr(main, "ai_check", lambda text, lang, **k: [])
 
 
 def post(text="Ihc gehe.", headers=OTHER, **data):
@@ -85,3 +85,13 @@ def test_given_admin_when_deleting_stored_text_then_it_is_removed():
     tid = main.STORE.query("SELECT id FROM texts")[0][0]
     TestClient(main.app).post(f"/admin/texts/{tid}/delete", headers=ADMIN, follow_redirects=False)
     assert main.STORE.query("SELECT COUNT(*) FROM texts") == [(0,)]
+
+
+def test_given_typography_toggle_off_when_checked_then_it_is_recorded_off():
+    post(typo_sent="1")
+    assert main.STORE.query("SELECT typography FROM checks") == [(0,)]
+
+
+def test_given_no_toggle_field_when_checked_then_typography_defaults_on():
+    post()
+    assert main.STORE.query("SELECT typography FROM checks") == [(1,)]

@@ -78,3 +78,32 @@ def test_given_llm_down_when_checked_then_lt_results_and_notice_are_shown(monkey
     r = TestClient(main.app).post("/check", data={"text": "Ich habe gelesst.", "lang": "de-CH"})
     assert r.status_code == 200 and "gelesen" in r.text
     assert "KI-Prüfung momentan nicht verfügbar" in r.text
+
+
+def test_given_typography_on_when_checked_then_swiss_quote_hint_is_shown(monkeypatch):
+    monkeypatch.setattr(main, "lt_check", lambda *a, **k: [])
+    r = TestClient(main.app).post("/check", data={"text": 'Er sagte: "Hallo".', "lang": "de-CH", "typo": "on", "typo_sent": "1"})
+    assert 'class="err typo"' in r.text and "Typografie" in r.text
+
+
+def test_given_typography_off_when_checked_then_no_typography_hints(monkeypatch):
+    seen = {}
+
+    def lt(text, lang, **k):
+        seen.update(k)
+        return [{"offset": 0, "length": 2, "kind": "typo", "rule": "WHITESPACE_RULE", "replacements": [" "],
+                 "message": "m", "category": "Typografie"}]
+    monkeypatch.setattr(main, "lt_check", lt)
+    r = TestClient(main.app).post("/check", data={"text": 'Er sagte: "Hallo".', "lang": "de-CH", "typo_sent": "1"})
+    assert seen["typography"] is False and 'class="err typo"' not in r.text
+
+
+def test_given_form_when_shown_then_typography_toggle_is_on_by_default():
+    r = TestClient(main.app).get("/")
+    assert 'name="typo" checked' in r.text and "Typografie prüfen (Schweizer Regeln)" in r.text
+
+
+def test_given_issue_list_when_rendered_then_swiss_quotes_are_used(monkeypatch, sentence):
+    monkeypatch.setattr(main, "lt_check", fake_check)
+    r = TestClient(main.app).post("/check", data={"text": sentence, "lang": "de-CH"})
+    assert "«gelesst»" in r.text and "„gelesst“" not in r.text

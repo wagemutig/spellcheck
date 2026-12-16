@@ -92,3 +92,21 @@ def test_given_connection_error_when_checked_then_llm_unavailable():
 def test_given_missing_key_when_config_loaded_then_llm_disabled(monkeypatch):
     monkeypatch.delenv("LITELLM_API_KEY", raising=False)
     assert LLMConfig.from_env() is None
+
+
+def test_given_de_ch_when_llm_suggests_german_quotes_or_eszett_then_finding_is_dropped():
+    def handler(request):
+        return reply([{"fehler": "gross", "korrektur": "groß"}, {"fehler": "Hallo", "korrektur": "„Hallo“"},
+                      {"fehler": "das du", "korrektur": "dass du"}])
+    out = llm_check("Hallo, gross, das du.", "de-CH", client=httpx.Client(transport=httpx.MockTransport(handler)), cfg=CFG)
+    assert [o["replacements"] for o in out] == [["dass du"]]
+
+
+def test_given_prompt_when_built_then_llm_is_told_to_ignore_typography():
+    seen = {}
+
+    def handler(request):
+        seen.update(json.loads(request.content))
+        return reply([])
+    llm_check("Text", "de-CH", client=httpx.Client(transport=httpx.MockTransport(handler)), cfg=CFG)
+    assert "Typografie" in seen["messages"][0]["content"]
