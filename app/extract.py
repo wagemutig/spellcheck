@@ -22,6 +22,8 @@ class ExtractError(Exception):
 class ExtractResult:
     text: str
     ocr: bool
+    kind: str = ""      # docx | pdf-text | pdf-ocr | image | txt
+    pages: int | None = None
 
 
 def _run(cmd, timeout=OCR_TIMEOUT):
@@ -77,7 +79,7 @@ def extract_pdf(path: Path) -> ExtractResult:
             txt = _ocr(prefix.with_suffix(".png"))
             used_ocr = True
         texts.append(txt.strip())
-    return ExtractResult("\n\n".join(t for t in texts if t), used_ocr)
+    return ExtractResult("\n\n".join(t for t in texts if t), used_ocr, "pdf-ocr" if used_ocr else "pdf-text", pages)
 
 
 def extract_image(path: Path) -> str:
@@ -108,11 +110,11 @@ def extract_txt(path: Path) -> str:
 def extract(path: Path, filename: str) -> ExtractResult:
     ext = Path(filename).suffix.lower()
     if ext == ".docx":
-        return ExtractResult(extract_docx(path), False)
+        return ExtractResult(extract_docx(path), False, "docx")
     if ext == ".pdf":
         return extract_pdf(path)
     if ext in IMAGE_EXT:
-        return ExtractResult(extract_image(path).strip(), True)
+        return ExtractResult(extract_image(path).strip(), True, "image", 1)
     if ext in {".txt", ".md"}:
-        return ExtractResult(extract_txt(path), False)
+        return ExtractResult(extract_txt(path), False, "txt")
     raise ExtractError("Dieser Dateityp wird nicht unterstützt. Erlaubt: PDF, DOCX, TXT, JPG, PNG, HEIC.")

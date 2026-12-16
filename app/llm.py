@@ -93,6 +93,7 @@ def merge(lt_matches: list, ai_matches: list) -> list:
         hit = next((m for m in out if m["kind"] != "ai" and a["offset"] < m["offset"] + m["length"]
                     and m["offset"] < a["offset"] + a["length"]), None)
         if hit:
+            hit["also_ai"] = True
             for r in a["replacements"]:
                 if r not in hit["replacements"]:
                     hit["replacements"].append(r)

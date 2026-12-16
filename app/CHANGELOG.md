@@ -2,6 +2,14 @@
 
 Alle wichtigen Änderungen an der Rechtschreibprüfung. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.3.0] – 2026-12-16
+### Neu
+- **Auswertung zur Verbesserung der Prüfung**: Pro Prüfung werden jetzt Ihre E-Mail-Adresse, Zeitpunkt, Dateityp, Länge, Dauer und die gefundenen Fehler mit kurzem Textausschnitt (bis 5 Wörter davor und danach) gespeichert.
+- **Text freiwillig spenden**: Mit dem neuen Häkchen «Text für die Weiterentwicklung speichern» können Sie den ganzen Text zur Verfügung stellen – standardmässig aus, bitte vorher Namen entfernen.
+### Datenschutz
+- Hochgeladene Dateien werden weiterhin sofort gelöscht. Fundstellen und gespeicherte Texte werden nach **90 Tagen** gelöscht, die Statistik ohne Text nach **12 Monaten**.
+- Die Daten liegen nur auf dem eigenen Server; Zugriff hat nur der Betreiber. Auf Wunsch werden alle Ihre Daten gelöscht.
+
 ## [1.2.1] – 2026-12-16
 ### Intern
 - Projektdokumentation (README mit Architektur- und Datenschutzübersicht) überarbeitet.

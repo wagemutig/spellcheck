@@ -8,18 +8,18 @@ def test_given_docx_with_paragraphs_and_table_when_extracted_then_all_text_is_re
     assert "Erster Absatz." in res.text
     assert sentence in res.text
     assert "Zelle eins" in res.text and "Zelle zwei" in res.text
-    assert res.ocr is False
+    assert res.ocr is False and res.kind == "docx"
 
 
 def test_given_text_pdf_when_extracted_then_text_layer_is_used_without_ocr(text_pdf):
     res = extract(text_pdf, "doc.pdf")
     assert "Textdokument" in res.text
-    assert res.ocr is False
+    assert res.ocr is False and res.kind == "pdf-text" and res.pages == 1
 
 
 def test_given_scanned_pdf_when_extracted_then_page_is_ocred(scanned_pdf):
     res = extract(scanned_pdf, "scan.pdf")
-    assert res.ocr is True
+    assert res.ocr is True and res.kind == "pdf-ocr"
     assert "Buch" in res.text
 
 
