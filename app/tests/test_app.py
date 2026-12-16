@@ -57,3 +57,24 @@ def test_given_html_in_text_when_rendered_then_it_is_escaped(monkeypatch):
     monkeypatch.setattr(main, "lt_check", lambda *a, **k: [])
     r = TestClient(main.app).post("/check", data={"text": "<script>alert(1)</script>", "lang": "de-CH"})
     assert "<script>alert(1)</script>" not in r.text
+
+
+def test_given_llm_finding_when_checked_then_ki_hinweis_is_shown(monkeypatch):
+    monkeypatch.setattr(main, "lt_check", lambda *a, **k: [])
+    monkeypatch.setattr(main, "ai_check", lambda text, lang: [
+        {"offset": text.find("am PHZH"), "length": 7, "message": "Artikel", "replacements": ["an der PHZH"],
+         "kind": "ai", "category": "KI-Hinweis", "rule": "LLM"}])
+    r = TestClient(main.app).post("/check", data={"text": "Ich studiere am PHZH.", "lang": "de-CH"})
+    assert 'class="err ai"' in r.text and "KI-Hinweis" in r.text and "an der PHZH" in r.text
+
+
+def test_given_llm_down_when_checked_then_lt_results_and_notice_are_shown(monkeypatch):
+    from llm import LLMUnavailable
+
+    def down(*a, **k):
+        raise LLMUnavailable()
+    monkeypatch.setattr(main, "lt_check", fake_check)
+    monkeypatch.setattr(main, "ai_check", down)
+    r = TestClient(main.app).post("/check", data={"text": "Ich habe gelesst.", "lang": "de-CH"})
+    assert r.status_code == 200 and "gelesen" in r.text
+    assert "KI-Prüfung momentan nicht verfügbar" in r.text

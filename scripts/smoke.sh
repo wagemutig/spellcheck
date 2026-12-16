@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Integration smoke test against the running stack (default http://127.0.0.1:8095).
+# Integration smoke test against the running stack (default http://127.0.0.1:8000).
 # Generates DOCX, text PDF, scanned PDF and a photo-like PNG inside the app image, posts each
 # and checks that LanguageTool flags the known errors "gelesst" and "intresant".
 set -euo pipefail
-BASE="${1:-http://127.0.0.1:8095}"
+BASE="${1:-http://127.0.0.1:8000}"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 chmod 777 "$TMP"
 docker run -i --rm --network none -v "$TMP:/out" --entrypoint python spellcheck-test - <<'PY'
