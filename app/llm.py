@@ -20,6 +20,11 @@ Finde nur echte Fehler, besonders solche, die ein Regelprüfprogramm übersieht:
 - das/dass, seid/seit, wider/wieder, als/wie, Gross-/Kleinschreibung (auch nominalisierte Verben),
   Getrennt-/Zusammenschreibung, fehlende Kommas (z. B. vor «dass»), Konjunktiv, Rechtschreibung, falsche Wortwahl.
 Regeln:
+- "korrektur" ersetzt genau die Zeichenfolge "fehler" (gleicher Ausschnitt, korrigiert), z. B.
+  {{"fehler": "am PHZH", "korrektur": "an der PHZH"}}, {{"fehler": "Trotz dem Regen", "korrektur": "Trotz des Regens"}},
+  {{"fehler": "den Schüler eine", "korrektur": "dem Schüler eine"}}, {{"fehler": "zusammen fassen", "korrektur": "zusammenfassen"}},
+  {{"fehler": "Das schreiben", "korrektur": "Das Schreiben"}}.
+- Konjunktiv I in indirekter Rede (z. B. «sie habe», «er komme») ist korrekt. Zeitangaben wie «morgen», «heute» klein.
 - Keine Stilverbesserungen, keine Umformulierungen, korrekten Text nicht ändern. Im Zweifel nichts melden.
 - "fehler" muss eine exakte, zusammenhängende Zeichenfolge aus dem Text sein (so kurz wie möglich, aber eindeutig).
 - Antworte NUR mit einem JSON-Array, ohne Erklärtext:

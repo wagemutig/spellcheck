@@ -39,6 +39,8 @@ def run(name, fn):
         except LLMUnavailable:
             errors += 1; m = []
         secs.append(time.time() - t)
+        if name != "LT":
+            time.sleep(3.2)  # spellcheck key is limited to 20 requests/minute
         if hits(m, sent, wrong):
             if wrong: caught.add(i)
             else: fp += 1
