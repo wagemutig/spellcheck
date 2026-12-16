@@ -1,0 +1,26 @@
+# Änderungsprotokoll
+
+Alle wichtigen Änderungen an der Rechtschreibprüfung. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
+
+## [1.2.0] – 2026-12-16
+### Neu
+- **Was ist neu**: Nach einem Update zeigt die Seite beim ersten Besuch kurz die Neuerungen an.
+- **Versionshistorie**: Alle Änderungen sind jederzeit über den Link unten auf der Seite abrufbar.
+
+## [1.1.0] – 2026-12-16
+### Neu
+- **KI-Grammatikprüfung**: Zusätzlich zur Regelprüfung liest ein KI-Modell (auf eigener Hardware, ohne Cloud) den Text gegen und findet Fehler, die Regeln übersehen – z. B. «am PHZH» statt «an der PHZH», «das» statt «dass», falsche Fälle oder Gross-/Kleinschreibung.
+- KI-Funde sind farbig markiert und mit **KI-Hinweis** beschriftet, auch im heruntergeladenen Bericht.
+### Hinweis
+- Ist das KI-Modell gerade nicht erreichbar, erscheinen nur die Ergebnisse der Regelprüfung.
+
+## [1.0.1] – 2026-12-16
+### Neu
+- Zugang über **spellcheck.colinschmid.net** mit Anmeldung per E-Mail-Code.
+
+## [1.0.0] – 2026-12-15
+### Neu
+- Rechtschreib- und Grammatikprüfung für Deutsch (Schweiz, Deutschland, Österreich).
+- Hochladen von PDF, Word (.docx), Text und Fotos (JPG, PNG, HEIC) mit Texterkennung (OCR) – oder Text direkt einfügen.
+- Fehler im Text markiert, nummerierte Liste mit Vorschlägen und **Bericht herunterladen**.
+- Datenschutz: Dateien werden nur für die Prüfung verarbeitet und sofort gelöscht.
