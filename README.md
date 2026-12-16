@@ -11,7 +11,7 @@
  ╚══════════════════════════════════════════════════════════════════════╝
 ```
 
-![version](https://img.shields.io/badge/version-1.2.0-2456d6) ![repo](https://img.shields.io/badge/repo-private-555) ![license](https://img.shields.io/badge/license-none-lightgrey) ![lang](https://img.shields.io/badge/Deutsch-de--CH%20%C2%B7%20de--DE%20%C2%B7%20de--AT-0e7c86)
+![version](https://img.shields.io/badge/version-1.2.1-2456d6) ![repo](https://img.shields.io/badge/repo-private-555) ![license](https://img.shields.io/badge/license-none-lightgrey) ![lang](https://img.shields.io/badge/Deutsch-de--CH%20%C2%B7%20de--DE%20%C2%B7%20de--AT-0e7c86)
 
 Teachers upload a student assignment (**PDF, Word, text or a phone photo**) or paste text, and get
 it back with every error highlighted, a numbered list of suggestions, and a downloadable report.
