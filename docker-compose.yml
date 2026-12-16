@@ -13,6 +13,8 @@ services:
       langtool_maxPipelinePoolSize: "3"
       langtool_pipelineExpireTimeInSeconds: "86400"
     mem_limit: 1536m
+    ports:
+      - "127.0.0.1:8010:8010"   # app runs on the host network and reaches LT here
     networks: [spellcheck]
 
   app:
@@ -22,13 +24,15 @@ services:
       network: host  # bridge networks on this Pi have no outbound access
     restart: unless-stopped
     depends_on: [languagetool]
+    # Host network so the app can reach Saraswati's LiteLLM over Tailscale; listens on loopback only.
+    network_mode: host
+    command: ["uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--no-access-log", "--proxy-headers"]
     environment:
-      LT_URL: http://languagetool:8010
-    ports:
-      - "127.0.0.1:8095:8000"   # local tests
-      - "127.0.0.1:8000:8000"   # cloudflared (host network) -> http://app:8000
+      LT_URL: http://127.0.0.1:8010
+      LITELLM_URL: https://saraswati.tail1b28a.ts.net:4443
+      LITELLM_MODEL: qwen-coder
+      LITELLM_API_KEY: ${LITELLM_API_KEY:-}   # from .env; empty = AI pass off
     mem_limit: 1g
-    networks: [spellcheck]
 
   cloudflared:
     image: cloudflare/cloudflared:latest
@@ -38,7 +42,7 @@ services:
     depends_on: [app]
     mem_limit: 256m
     # Bridge networks on this Pi have no outbound internet, so cloudflared uses the host network.
-    # The remote ingress points to http://app:8000; map "app" to the app's loopback port below.
+    # The remote ingress points to http://app:8000; "app" maps to the app on host loopback.
     network_mode: host
     extra_hosts:
       - "app:127.0.0.1"

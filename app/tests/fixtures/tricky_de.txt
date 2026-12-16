@@ -1,0 +1,21 @@
+# Format: Satz<TAB>fehlerhafte Stelle (leer = korrekter Satz). de-CH.
+Ich studiere am PHZH.	am PHZH
+Ich hoffe das du morgen kommst.	das du
+Er glaubt, das es regnet.	das es
+Ich wohne hier seid drei Jahren.	seid
+Wir haben das schon wider vergessen.	wider
+Er ist grösser als wie ich.	als wie
+Wegen dem schlechten Wetter blieben wir zu Hause.	Wegen dem
+Trotz dem Regen gingen wir spazieren.	Trotz dem
+Beim lesen vergesse ich die Zeit.	lesen
+Das schreiben fällt ihm schwer.	schreiben
+Sie sagte, sie habe keine Zeit und komme Morgen.	Morgen
+Er hat mir das Buch wiedergegeben, aber ich habe es nicht gelesst.	gelesst
+Wir müssen das Problem zusammen fassen.	zusammen fassen
+Ich bin gestern nach Hause gegangen und hab mich hingelegen.	hingelegen
+Der Lehrer gab den Schüler eine gute Note.	den Schüler
+Die Studierenden schreiben ihre Bachelorarbeit an der PHZH.	
+Ich habe das Buch gelesen, das du mir empfohlen hast.	
+Seit drei Jahren wohne ich in Zürich.	
+Er sagte, dass er morgen wiederkomme.	
+Wegen des schlechten Wetters blieben wir zu Hause.	
