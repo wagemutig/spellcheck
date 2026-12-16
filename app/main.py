@@ -22,6 +22,7 @@ from extract import ExtractError, extract
 from llm import LLMConfig, LLMUnavailable, llm_check, merge
 from lt import LANGS, check
 from store import TABLES, Store, finding_rows
+from typo import apply as apply_typography
 
 LT_URL = os.environ.get("LT_URL", "http://languagetool:8010").rstrip("/") + "/v2/check"
 MAX_BYTES = 20 * 1024 * 1024
@@ -80,8 +81,8 @@ LLM_CFG = LLMConfig.from_env()
 POOL = ThreadPoolExecutor(max_workers=4)
 
 
-def lt_check(text, lang):
-    return check(text, lang, client=CLIENT, url=LT_URL)
+def lt_check(text, lang, typography=True):
+    return check(text, lang, client=CLIENT, url=LT_URL, typography=typography)
 
 
 def ai_check(text, lang):
@@ -122,6 +123,9 @@ def form_html(lang="de-CH") -> str:
     <label>Sprache <select name="lang">{opts}</select></label>
     <button type="submit">Prüfen</button>
   </div>
+  <label class="consent"><input type="hidden" name="typo_sent" value="1">
+    <input type="checkbox" id="typo" name="typo" checked> Typografie prüfen (Schweizer Regeln)
+    <span class="hint">«…», ss statt ß, Striche –, Apostroph ’, 10’000, CHF 20.–</span></label>
   <label class="consent"><input type="checkbox" name="consent"> Text für die Weiterentwicklung speichern
     (anonymisiert: bitte Namen entfernen). Wird nach {DETAIL_DAYS} Tagen gelöscht. Nur der Betreiber hat Zugriff.</label>
   <p class="hint">Hochgeladene Dateien werden sofort nach der Prüfung gelöscht. Für die Auswertung gespeichert werden:
@@ -136,7 +140,8 @@ def error(msg: str, status: int) -> HTMLResponse:
     return page(f'<div class="alert">{html.escape(msg)}</div>' + form_html(), status)
 
 
-KIND_LABEL = {"spelling": "Rechtschreibung", "grammar": "Grammatik", "style": "Stil", "ai": "KI-Hinweis"}
+KIND_LABEL = {"spelling": "Rechtschreibung", "grammar": "Grammatik", "style": "Stil", "typo": "Typografie",
+              "ai": "KI-Hinweis"}
 
 
 def render_report(text: str, matches: list, ocr: bool, lang: str, ai_note: str = "") -> str:
@@ -154,13 +159,13 @@ def render_report(text: str, matches: list, ocr: bool, lang: str, ai_note: str =
         pos = m["offset"] + m["length"]
     parts.append(html.escape(text[pos:]))
 
-    counts = {k: sum(1 for m in shown if m["kind"] == k) for k in ("spelling", "grammar", "style", "ai")}
+    counts = {k: sum(1 for m in shown if m["kind"] == k) for k in ("spelling", "grammar", "style", "typo", "ai")}
     items = []
     for n, m in enumerate(shown, 1):
         frag = html.escape(text[m["offset"]:m["offset"] + m["length"]])
         sugg = ", ".join(f"<b>{html.escape(r)}</b>" for r in m["replacements"]) or "–"
         label = '<span class="tag">KI-Hinweis</span> ' if m["kind"] == "ai" else ""
-        items.append(f'<li id="f{n}" class="{m["kind"]}">{label}<a href="#t{n}">„{frag}“</a> – {html.escape(m["message"])}'
+        items.append(f'<li id="f{n}" class="{m["kind"]}">{label}<a href="#t{n}">«{frag}»</a> – {html.escape(m["message"])}'
                      f'<br><span class="sugg">Vorschlag: {sugg}</span></li>')
     note = ('<div class="note">Der Text wurde per Texterkennung (OCR) aus einem Bild gelesen. '
             'Einzelne Fehler können von der Erkennung stammen – bitte mit dem Original vergleichen.</div>') if ocr else ""
@@ -169,6 +174,7 @@ def render_report(text: str, matches: list, ocr: bool, lang: str, ai_note: str =
   <span class="pill spelling">{counts['spelling']} Rechtschreibung</span>
   <span class="pill grammar">{counts['grammar']} Grammatik/Zeichensetzung</span>
   <span class="pill style">{counts['style']} Stil/Sonstiges</span>
+  <span class="pill typo">{counts['typo']} Typografie</span>
   <span class="pill ai">{counts['ai']} KI-Hinweise</span> · {html.escape(LANGS[lang])}</div>
 {note}{ai_note}
 <div class="text">{''.join(parts)}</div>
@@ -176,7 +182,8 @@ def render_report(text: str, matches: list, ocr: bool, lang: str, ai_note: str =
 <ol class="issues">{''.join(items) or '<li>Keine Fehler gefunden. 🎉</li>'}</ol>"""
 
 
-def record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, t_llm, t_total, llm_ok, consent):
+def record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, t_llm, t_total, llm_ok, consent,
+                 typography=True):
     rows = finding_rows(text, matches)
     by = lambda key, val: sum(1 for r in rows if r[key] == val)  # noqa: E731
     check = {"user": user_of(request), "version": VERSION, "lang": lang, "input_type": kind, "pages": pages,
@@ -185,7 +192,8 @@ def record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, t_l
              "t_total": round(t_total, 3), "llm_ok": llm_ok,
              "n_lt": by("source", "lt"), "n_ki": by("source", "ki"), "n_both": by("source", "both"),
              "n_spelling": by("kind", "spelling"), "n_grammar": by("kind", "grammar"),
-             "n_style": by("kind", "style"), "n_ai": by("kind", "ai")}
+             "n_style": by("kind", "style"), "n_ai": by("kind", "ai"),
+             "typography": int(typography), "n_typo": by("kind", "typo")}
     try:
         STORE.record(check, rows, text=text if consent else None)
     except Exception:
@@ -216,8 +224,10 @@ def healthz():
 
 @app.post("/check", response_class=HTMLResponse)
 def check_route(request: Request, file: UploadFile | None = File(None), text: str = Form(""),
-                lang: str = Form("de-CH"), consent: str = Form("")):
+                lang: str = Form("de-CH"), consent: str = Form(""), typo: str = Form(""),
+                typo_sent: str = Form("")):
     t0 = time.monotonic()
+    typo_on = typo == "on" or not typo_sent  # checkbox only posts when ticked; API calls default to on
     if lang not in LANGS:
         lang = "de-CH"
     ocr, kind, pages = False, "paste", None
@@ -252,7 +262,11 @@ def check_route(request: Request, file: UploadFile | None = File(None), text: st
     ai_future = POOL.submit(timed_ai)  # runs in parallel with LanguageTool
     t_lt = time.monotonic()
     try:
-        matches = lt_check(text, lang)
+        matches = lt_check(text, lang, typography=typo_on)
+        if typo_on and lang == "de-CH":
+            matches = apply_typography(text, matches, kind)
+        elif not typo_on:
+            matches = [m for m in matches if m["kind"] != "typo"]
         t_lt = time.monotonic() - t_lt
     except (httpx.HTTPError, OSError):
         ai_future.cancel()
@@ -270,7 +284,7 @@ def check_route(request: Request, file: UploadFile | None = File(None), text: st
 
     report = render_report(text, matches, ocr, lang, ai_note)
     record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, timings.get("llm"),
-                 time.monotonic() - t0, llm_ok, consent == "on")
+                 time.monotonic() - t0, llm_ok, consent == "on", typo_on)
     standalone = (HERE / "index.html").read_text(encoding="utf-8").replace("{{BODY}}", report).replace("{{CHROME}}", "")
     b64 = base64.b64encode(standalone.encode("utf-8")).decode()
     actions = (f'<p class="actions"><a class="btn" download="Rechtschreibbericht.html" '
@@ -313,6 +327,7 @@ def admin(request: Request):
                "ROUND(AVG(t_total),2), ROUND(MAX(t_total),2) FROM checks GROUP BY 1 ORDER BY 1")
     src = q("SELECT COALESCE(SUM(n_lt),0), COALESCE(SUM(n_ki),0), COALESCE(SUM(n_both),0), "
             "SUM(llm_ok=1), SUM(llm_ok=0) FROM checks")[0]
+    typo = q("SELECT COALESCE(SUM(typography=1),0), COALESCE(SUM(typography=0),0), COALESCE(SUM(n_typo),0) FROM checks")[0]
     top_words = q("SELECT flagged, source, COUNT(*) c, MAX(suggestion) FROM findings GROUP BY flagged, source "
                   "ORDER BY c DESC LIMIT 25")
     top_rules = q("SELECT rule, category, source, COUNT(*) c FROM findings GROUP BY rule, category, source "
@@ -337,7 +352,8 @@ def admin(request: Request):
 <h2>Auswertung</h2>
 <div class="summary"><b>{total[0]}</b> Prüfungen · <b>{total[1]}</b> Personen · <b>{total[2]}</b> Wörter geprüft ·
   Treffer: <span class="pill spelling">{src[0]} nur Regelprüfung</span> <span class="pill ai">{src[1]} nur KI</span>
-  <span class="pill grammar">{src[2]} beide</span> · KI verfügbar {src[3] or 0}× / nicht verfügbar {src[4] or 0}×</div>
+  <span class="pill grammar">{src[2]} beide</span> · KI verfügbar {src[3] or 0}× / nicht verfügbar {src[4] or 0}× ·
+  Typografie an {typo[0]}× / aus {typo[1]}× · <span class="pill typo">{typo[2]} Typografie-Hinweise</span></div>
 <p class="hint">Daten liegen nur auf dem Pi. Fundstellen und gespeicherte Texte werden nach {DETAIL_DAYS} Tagen gelöscht,
 Statistik nach {STATS_DAYS} Tagen. Export: {exports}</p>
 <h3>Prüfungen pro Tag und Person</h3>{_table(["Tag", "Person", "Prüfungen"], per_day)}

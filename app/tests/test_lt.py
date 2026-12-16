@@ -59,3 +59,21 @@ def test_given_grammar_rule_when_checked_then_kind_is_grammar():
 def test_given_unsupported_language_when_checked_then_value_error():
     with pytest.raises(ValueError):
         check("x", "en-US", client=httpx.Client(), url="http://lt")
+
+
+def test_given_typography_off_when_checked_then_lt_typography_is_disabled():
+    seen = []
+
+    def handler(request):
+        seen.append(request.content.decode())
+        return httpx.Response(200, json={"matches": []})
+    check("Text", "de-CH", client=httpx.Client(transport=httpx.MockTransport(handler)), url="http://lt", typography=False)
+    assert "disabledCategories=TYPOGRAPHY" in seen[0]
+
+
+def test_given_typography_category_when_checked_then_kind_is_typo():
+    def handler(request):
+        return httpx.Response(200, json={"matches": [{"message": "m", "offset": 0, "length": 1, "replacements": [],
+            "rule": {"id": "WHITESPACE_RULE", "issueType": "whitespace", "category": {"id": "TYPOGRAPHY", "name": "T"}}}]})
+    m = check("a  b", "de-CH", client=httpx.Client(transport=httpx.MockTransport(handler)), url="http://lt")
+    assert m[0]["kind"] == "typo"

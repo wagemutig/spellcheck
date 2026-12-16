@@ -2,6 +2,14 @@
 
 Alle wichtigen Änderungen an der Rechtschreibprüfung. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.4.0] – 2026-12-16
+### Neu
+- **Schweizer Typografie**: Die Prüfung achtet auf Schweizer Regeln – Anführungszeichen «…» und ‹…› statt „…“ oder "…", ss statt ß, Halbgeviertstrich – als Gedanken- und Bis-Strich (10–12), typografischer Apostroph ’, Auslassungspunkte …, Tausender mit Apostroph (10’000), Leerzeichen zwischen Zahl und Einheit (5 %, 10 km) sowie CHF vor dem Betrag (CHF 20.–).
+- Typografie-Hinweise haben eine eigene Farbe und heissen **Typografie**.
+- **Ein- und ausschaltbar**: Mit «Typografie prüfen (Schweizer Regeln)» unter dem Formular. Die Einstellung merkt sich Ihr Browser.
+### Hinweis
+- Adressen (URLs), E-Mail-Adressen und Code werden bei der Typografie nicht geprüft.
+
 ## [1.3.0] – 2026-12-16
 ### Neu
 - **Auswertung zur Verbesserung der Prüfung**: Pro Prüfung werden jetzt Ihre E-Mail-Adresse, Zeitpunkt, Dateityp, Länge, Dauer und die gefundenen Fehler mit kurzem Textausschnitt (bis 5 Wörter davor und danach) gespeichert.

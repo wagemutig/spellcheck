@@ -25,8 +25,13 @@ def chunk_text(text: str, limit: int = CHUNK):
     return chunks
 
 
+TYPO_RULES = {"EINHEIT_LEERZEICHEN", "DE_SENTENCE_WHITESPACE"}
+
+
 def _kind(match):
     rule = match.get("rule", {})
+    if rule.get("category", {}).get("id") == "TYPOGRAPHY" or rule.get("id") in TYPO_RULES:
+        return "typo"
     if rule.get("issueType") == "misspelling" or rule.get("category", {}).get("id") == "TYPOS":
         return "spelling"
     if rule.get("issueType") in ("grammar",) or rule.get("category", {}).get("id") in ("GRAMMAR", "CASING",
@@ -35,14 +40,17 @@ def _kind(match):
     return "style"
 
 
-def check(text: str, lang: str, *, client: httpx.Client, url: str, limit: int = CHUNK):
+def check(text: str, lang: str, *, client: httpx.Client, url: str, limit: int = CHUNK, typography: bool = True):
     if lang not in LANGS:
         raise ValueError(lang)
     out = []
     for off, chunk in chunk_text(text, limit):
         if not chunk.strip():
             continue
-        r = client.post(url, data={"text": chunk, "language": lang}, timeout=60)
+        data = {"text": chunk, "language": lang}
+        if not typography:
+            data.update(disabledCategories="TYPOGRAPHY", disabledRules=",".join(sorted(TYPO_RULES)))
+        r = client.post(url, data=data, timeout=60)
         r.raise_for_status()
         for m in r.json().get("matches", []):
             out.append({

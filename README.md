@@ -41,6 +41,7 @@ usage data stays on the Pi for a limited time (see [Privacy](#privacy)), and the
 |---|---|
 | 📄 **Inputs** | PDF (text layer or scanned), DOCX (paragraphs + tables), TXT, JPG/PNG/HEIC photos, pasted text |
 | 🔎 **OCR** | Tesseract `deu` for photos and scanned PDF pages (EXIF rotation fixed, upscaled). Printed text only, not handwriting |
+| ⌨️ **Swiss typography** | «…»/‹…›, ss not ß, en dash –, apostrophe ’, …, 10’000, 5 %, CHF 20.–; LanguageTool typography rules too. Toggle «Typografie prüfen (Schweizer Regeln)», remembered per browser |
 | ✍️ **Checks** | LanguageTool 6.x (`de-CH` default, no «ß») plus an AI second pass (Qwen3-Coder-30B on Saraswati) |
 | 🖍️ **Result** | Highlighted text, hover tooltips, numbered issue list with suggestions, **Bericht herunterladen** (self-contained HTML) |
 | 🆕 **Was ist neu** | Pop-up with release notes after each update, full history at `/changelog` |
@@ -54,6 +55,7 @@ usage data stays on the Pi for a limited time (see [Privacy](#privacy)), and the
   ﹏﹏﹏﹏  red, wavy       Rechtschreibung             (LanguageTool)
   ﹏﹏﹏﹏  orange, wavy    Grammatik / Zeichensetzung  (LanguageTool)
   ﹏﹏﹏﹏  purple, wavy    Stil / Sonstiges            (LanguageTool)
+  ╌╌╌╌╌╌  pink, dashed    Typografie                  (Swiss rules + LanguageTool, switchable)
   ┄┄┄┄┄┄  teal, dotted    KI-Hinweis                  (language model, tagged [KI-Hinweis])
 ```
 
