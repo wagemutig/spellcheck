@@ -32,6 +32,13 @@ services:
       LITELLM_URL: https://saraswati.tail1b28a.ts.net:4443
       LITELLM_MODEL: qwen-coder
       LITELLM_API_KEY: ${LITELLM_API_KEY:-}   # from .env; empty = AI pass off
+      # analytics (SQLite on the Pi only, see README "Privacy")
+      DB_PATH: /data/spellcheck.db
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}         # from .env, comma-separated; only these see /admin
+      RETENTION_DETAIL_DAYS: "90"             # findings context + opt-in texts
+      RETENTION_STATS_DAYS: "365"             # per-check statistics
+    volumes:
+      - spellcheck-data:/data
     mem_limit: 1g
 
   cloudflared:
@@ -49,3 +56,6 @@ services:
 
 networks:
   spellcheck:
+
+volumes:
+  spellcheck-data:

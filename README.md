@@ -11,13 +11,13 @@
  ╚══════════════════════════════════════════════════════════════════════╝
 ```
 
-![version](https://img.shields.io/badge/version-1.2.1-2456d6) ![repo](https://img.shields.io/badge/repo-private-555) ![license](https://img.shields.io/badge/license-none-lightgrey) ![lang](https://img.shields.io/badge/Deutsch-de--CH%20%C2%B7%20de--DE%20%C2%B7%20de--AT-0e7c86)
+![version](https://img.shields.io/badge/version-1.3.0-2456d6) ![repo](https://img.shields.io/badge/repo-private-555) ![license](https://img.shields.io/badge/license-none-lightgrey) ![lang](https://img.shields.io/badge/Deutsch-de--CH%20%C2%B7%20de--DE%20%C2%B7%20de--AT-0e7c86)
 
 Teachers upload a student assignment (**PDF, Word, text or a phone photo**) or paste text, and get
 it back with every error highlighted, a numbered list of suggestions, and a downloadable report.
 Two checkers run side by side: **LanguageTool** (fast, rule-based) and a **local language model** on
-our own GPU box, which finds what rules miss, like *«am PHZH»* → *«an der PHZH»*. Nothing is stored,
-and the AI runs on our own hardware.
+our own GPU box, which finds what rules miss, like *«am PHZH»* → *«an der PHZH»*. Uploaded files are deleted right away,
+usage data stays on the Pi for a limited time (see [Privacy](#privacy)), and the AI runs on our own hardware.
 
 ![Result page with highlighted errors and KI-Hinweise](docs/screenshot.png)
 
@@ -45,6 +45,7 @@ and the AI runs on our own hardware.
 | 🖍️ **Result** | Highlighted text, hover tooltips, numbered issue list with suggestions, **Bericht herunterladen** (self-contained HTML) |
 | 🆕 **Was ist neu** | Pop-up with release notes after each update, full history at `/changelog` |
 | 🔐 **Access** | Cloudflare Access email code, allow-listed teachers only |
+| 📊 **Analytics** | `/admin` for the operator: checks per day/user, timings, rules vs. KI hits, KI-only findings, opt-in texts, CSV/JSON export |
 | 📏 **Limits** | 20 MB per file, 30 PDF pages, 200 000 characters |
 
 **Colour legend**
@@ -144,19 +145,29 @@ flowchart TD
 
 ## Privacy
 
-- Uploads are written only to a per-request `TemporaryDirectory` and deleted as soon as the response is built.
-- No database, no file storage, uvicorn access log **off**, no text or file names in logs.
-- The «Was ist neu» pop-up stores only the last seen version in the browser's `localStorage`. No cookies, no tracking.
-- Access is limited to an email allow-list in Cloudflare Access; strangers and bots never reach the Pi.
-- The AI pass runs on **our own hardware** (Saraswati) over Tailscale. LiteLLM there only has a Prometheus callback (metrics, no prompts), and the `spellcheck` key can only use the local model.
+What is stored (SQLite in the Docker volume `spellcheck-data`, **on the Pi only**):
+
+| Data | When | Kept |
+|---|---|---|
+| Per-check statistics: user email (from Cloudflare Access), time, version, language, input type, pages, length, durations, KI availability, hit counts | every check | 12 months (`RETENTION_STATS_DAYS`) |
+| Findings: source (rules / KI / both), rule, flagged words, suggestion, up to 5 words of context on each side | every check | 90 days (`RETENTION_DETAIL_DAYS`) |
+| Full extracted text (never the uploaded file) | only if the user ticks **«Text für die Weiterentwicklung speichern»** (off by default) | 90 days |
+
+- Uploaded files live only in a per-request `TemporaryDirectory` and are deleted right after the check.
+- Only the operator (emails in `ADMIN_EMAILS`) can open `/admin`, with stats, exports (CSV/JSON) and **delete all data for a user**. Everyone else gets 403.
+- Purging runs at startup and once a day. The uvicorn access log is off, and no text appears in container logs.
+- The «Was ist neu» pop-up stores only the last seen version in `localStorage`. No cookies, no tracking scripts.
+- Access is limited to an email allow-list in Cloudflare Access. The user email header is trusted because the app is only reachable through the Access-validated tunnel (it listens on loopback).
+- The AI pass runs on **our own hardware** (Saraswati) over Tailscale; LiteLLM there has only a Prometheus callback (no prompts).
 - Caveat: Cloudflare terminates HTTPS at its edge, so the text passes through Cloudflare in transit.
 
 ```
- data lifetime of one upload
- ─────────────────────────────────────────────────────────────────────────────▶ time
- │ upload │ temp file │ extract / OCR │ LT + AI │ render │ ✗ deleted
- │◀──────────────── a few seconds, on the Pi only ────────────────▶│
-                              the report then exists only in the teacher's browser ▶
+ lifetime of one check
+ ──────────────────────────────────────────────────────────────────────────────────▶ time
+ │ upload │ temp file │ extract │ LT + AI │ render │ file ✗ deleted
+ │◀──────────── seconds ───────────────────────────▶│
+                     findings + context, opt-in text ─────────────▶ ✗ after 90 days
+                     per-check statistics (no text)  ─────────────────────────────▶ ✗ after 12 months
 ```
 
 ## Run
@@ -165,7 +176,7 @@ flowchart TD
 docker compose up -d --build        # app on http://127.0.0.1:8000 (loopback only)
 ```
 
-`.env` (chmod 600, never committed) holds `TUNNEL_TOKEN=…` and `LITELLM_API_KEY=…`.
+`.env` (chmod 600, never committed) holds `TUNNEL_TOKEN=…`, `LITELLM_API_KEY=…` and `ADMIN_EMAILS=…` (comma-separated).
 Without `LITELLM_API_KEY` the AI pass is simply off.
 The first check after a restart takes ~15–40 s while LanguageTool warms up; after that it's under 2 s.
 

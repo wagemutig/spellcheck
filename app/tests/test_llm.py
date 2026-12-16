@@ -56,7 +56,7 @@ def test_given_ai_hit_overlapping_lt_hit_when_merged_then_lt_position_wins_and_s
           {"offset": 30, "length": 3, "replacements": ["z"], "kind": "ai", "message": "KI2"}]
     out = merge(lt, ai)
     assert len(out) == 2
-    assert out[0]["replacements"] == ["x", "y"] and out[0]["kind"] == "spelling"
+    assert out[0]["replacements"] == ["x", "y"] and out[0]["kind"] == "spelling" and out[0]["also_ai"] is True
     assert out[1]["offset"] == 30
 
 
