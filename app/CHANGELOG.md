@@ -2,6 +2,14 @@
 
 Alle wichtigen Änderungen an der Rechtschreibprüfung. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 
+## [1.5.0] – 2026-12-16
+### Neu
+- **Fortschrittsanzeige**: Während der Prüfung zeigt ein Balken, was gerade passiert – Hochladen (in %), Texterkennung «Seite 2 von 5», Rechtschreibung & Grammatik, KI-Prüfung und Ergebnis.
+- **Zeitschätzung**: «noch ca. 20 s» – berechnet aus den bisherigen Prüfungen und laufend angepasst, z. B. an die tatsächliche Dauer pro gescannter Seite.
+- Ist die KI-Prüfung gerade nicht erreichbar, wird sie übersprungen, statt die Prüfung aufzuhalten.
+### Verbessert
+- Schnellerer Start nach einem Neustart des Servers: Die Prüfprogramme werden für alle Sprachen und Einstellungen vorgewärmt.
+
 ## [1.4.0] – 2026-12-16
 ### Neu
 - **Schweizer Typografie**: Die Prüfung achtet auf Schweizer Regeln – Anführungszeichen «…» und ‹…› statt „…“ oder "…", ss statt ß, Halbgeviertstrich – als Gedanken- und Bis-Strich (10–12), typografischer Apostroph ’, Auslassungspunkte …, Tausender mit Apostroph (10’000), Leerzeichen zwischen Zahl und Einheit (5 %, 10 km) sowie CHF vor dem Betrag (CHF 20.–).

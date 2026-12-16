@@ -19,6 +19,8 @@ render_text_png(out / "clean.png")
 img = Image.open(out / "clean.png").convert("L").rotate(2, expand=True, fillcolor=225).filter(ImageFilter.GaussianBlur(1))
 img.point(lambda v: min(255, v + 25)).save(out / "photo.jpg", quality=70)
 Image.open(out / "clean.png").convert("RGB").save(out / "scan.pdf", resolution=200)
+pg = [Image.open(out / "clean.png").convert("RGB")] * 3
+pg[0].save(out / "scan3.pdf", save_all=True, append_images=pg[1:], resolution=200)
 conftest_mod = __import__("conftest"); conftest_mod.write_text_pdf(out / "text.pdf", "Ich habe das Buch gelesst und es war sehr intresant.")
 PY
 fail=0
@@ -39,5 +41,19 @@ check pdf   "$TMP/text.pdf" gelesst intresant
 check scan  "$TMP/scan.pdf" gelesst intresant
 check photo "$TMP/photo.jpg" gelesst intresant
 check png   "$TMP/clean.png" gelesst intresant
+# background job with progress: 3-page scanned PDF
+H="Cf-Access-Authenticated-User-Email: smoke@example.org"
+id=$(curl -sf -H "$H" -F lang=de-CH -F "file=@$TMP/scan3.pdf" "$BASE/check/start" | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])") || { echo "FAIL job start"; fail=1; }
+if [ -n "${id:-}" ]; then
+  seen_pages=0
+  for _ in $(seq 1 240); do
+    st=$(curl -sf -H "$H" "$BASE/check/status/$id") || break
+    grep -q 'Seite [0-9] von 3' <<<"$st" && seen_pages=1
+    grep -q '"done":true' <<<"$st" && break
+    sleep 0.5
+  done
+  body=$(curl -sf -H "$H" "$BASE/check/result/$id") || true
+  if grep -q 'gelesst<sup>' <<<"$body" && [ $seen_pages = 1 ]; then echo "ok   job (3-page scan, page progress seen)"; else echo "FAIL job"; fail=1; fi
+fi
 curl -sf "$BASE/healthz" >/dev/null && echo "ok   healthz" || { echo "FAIL healthz"; fail=1; }
 exit $fail

@@ -18,8 +18,11 @@ from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from changelog import parse as parse_changelog
-from extract import ExtractError, extract
-from llm import LLMConfig, LLMUnavailable, llm_check, merge
+from eta import estimate as eta_estimate, label as eta_label, rates as eta_rates
+from extract import IMAGE_EXT, ExtractError, extract
+from jobs import JobStore, TooManyJobs
+from jobs import _NoJob as NoJob
+from llm import LLMConfig, LLMUnavailable, llm_check, merge  # noqa: F401
 from lt import LANGS, check
 from store import TABLES, Store, finding_rows
 from typo import apply as apply_typography
@@ -39,6 +42,8 @@ ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").sp
 STORE = Store(os.environ.get("DB_PATH", "/data/spellcheck.db"))
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+JOBS = JobStore(per_user=2, total=6, ttl=600)
+WARM = threading.Event()  # set once LanguageTool answered (cold start after a Pi restart takes ~30 s)
 
 
 def _purge_loop():
@@ -65,8 +70,11 @@ def _warmup():
     import time
     for _ in range(60):
         try:
-            for lang in LANGS:
-                lt_check("Das ist ein kurzer Satz zum Aufwärmen.", lang)
+            # LanguageTool caches one pipeline per (language, settings) combination; build them all now
+            for typo_on in (True, False):
+                for lang in LANGS:
+                    lt_check("Das ist ein kurzer Satz zum Aufwärmen.", lang, typography=typo_on)
+            WARM.set()
             return
         except Exception:
             time.sleep(5)
@@ -113,7 +121,7 @@ def page(body: str, status: int = 200) -> HTMLResponse:
 def form_html(lang="de-CH") -> str:
     opts = "".join(f'<option value="{k}"{" selected" if k == lang else ""}>{v}</option>' for k, v in LANGS.items())
     return f"""
-<form method="post" action="/check" enctype="multipart/form-data" onsubmit="busy(this)">
+<form id="checkform" method="post" action="/check" enctype="multipart/form-data" onsubmit="busy(this)">
   <label class="drop">Datei wählen (PDF, Word, Text, Foto)
     <input type="file" name="file" accept=".pdf,.docx,.txt,.jpg,.jpeg,.png,.heic,.heif,.webp,image/*">
   </label>
@@ -133,7 +141,13 @@ def form_html(lang="de-CH") -> str:
   (bis 5 Wörter davor/danach, {DETAIL_DAYS} Tage; Statistik ohne Text {STATS_DAYS // 30} Monate).
   Den ganzen Text nur mit Häkchen oben. Zugriff hat nur der Betreiber. Max. 20 MB / 30 Seiten.
   Handschrift wird nicht zuverlässig erkannt.</p>
-</form>"""
+</form>
+<section id="progress" class="progress" hidden aria-label="Fortschritt der Prüfung">
+  <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"
+       aria-labelledby="eta"><span id="bar-fill"></span></div>
+  <p id="eta" class="eta" aria-live="polite">Wird hochgeladen …</p>
+  <ol id="steps" class="steps"></ol>
+</section>"""
 
 
 def error(msg: str, status: int) -> HTMLResponse:
@@ -182,18 +196,19 @@ def render_report(text: str, matches: list, ocr: bool, lang: str, ai_note: str =
 <ol class="issues">{''.join(items) or '<li>Keine Fehler gefunden. 🎉</li>'}</ol>"""
 
 
-def record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, t_llm, t_total, llm_ok, consent,
-                 typography=True):
+def record_check(user, text, matches, kind, pages, lang, t_extract, t_lt, t_llm, t_total, llm_ok, consent,
+                 typography=True, est_total=None):
     rows = finding_rows(text, matches)
     by = lambda key, val: sum(1 for r in rows if r[key] == val)  # noqa: E731
-    check = {"user": user_of(request), "version": VERSION, "lang": lang, "input_type": kind, "pages": pages,
+    check = {"user": user, "version": VERSION, "lang": lang, "input_type": kind, "pages": pages,
              "chars": len(text), "words": len(text.split()), "t_extract": round(t_extract, 3),
              "t_lt": round(t_lt, 3), "t_llm": None if t_llm is None else round(t_llm, 3),
              "t_total": round(t_total, 3), "llm_ok": llm_ok,
              "n_lt": by("source", "lt"), "n_ki": by("source", "ki"), "n_both": by("source", "both"),
              "n_spelling": by("kind", "spelling"), "n_grammar": by("kind", "grammar"),
              "n_style": by("kind", "style"), "n_ai": by("kind", "ai"),
-             "typography": int(typography), "n_typo": by("kind", "typo")}
+             "typography": int(typography), "n_typo": by("kind", "typo"),
+             "est_total": None if est_total is None else round(est_total, 2)}
     try:
         STORE.record(check, rows, text=text if consent else None)
     except Exception:
@@ -219,46 +234,104 @@ def changelog():
 
 @app.get("/healthz")
 def healthz():
-    return JSONResponse({"status": "ok"})
+    return JSONResponse({"status": "ok", "warm": WARM.is_set()})
 
 
-@app.post("/check", response_class=HTMLResponse)
-def check_route(request: Request, file: UploadFile | None = File(None), text: str = Form(""),
-                lang: str = Form("de-CH"), consent: str = Form(""), typo: str = Form(""),
-                typo_sent: str = Form("")):
+class CheckError(Exception):
+    def __init__(self, message, status):
+        super().__init__(message)
+        self.status = status
+
+
+_LLM_HEALTH = {"t": 0.0, "ok": True}
+
+
+def llm_reachable():
+    """Quick liveliness probe (cached 60 s) so a sleeping Saraswati doesn't cost a 90 s timeout."""
+    if LLM_CFG is None:
+        return True  # ai_check decides (returns None when the AI pass is off)
+    if time.monotonic() - _LLM_HEALTH["t"] > 60:
+        try:
+            _LLM_HEALTH["ok"] = CLIENT.get(LLM_CFG.url + "/health/liveliness", timeout=2).status_code == 200
+        except httpx.HTTPError:
+            _LLM_HEALTH["ok"] = False
+        _LLM_HEALTH["t"] = time.monotonic()
+    return _LLM_HEALTH["ok"]
+
+
+_RATES = {"t": -1e9, "r": None}
+
+
+def current_rates():
+    if time.monotonic() - _RATES["t"] > 300:
+        rows = STORE.query("SELECT input_type, pages, words, t_extract, t_lt, t_llm FROM checks ORDER BY id DESC LIMIT 500")
+        _RATES["r"], _RATES["t"] = eta_rates(rows), time.monotonic()
+    return _RATES["r"]
+
+
+def remaining(job):
+    return eta_estimate(job.kind, job.pages_total, job.words, current_rates(), pages_done=job.pages_done,
+                        ocr_elapsed=job.ocr_elapsed, extract_done=job.extract_done, lt_done=job.lt_done,
+                        ki=job.ki, render_done=job.render_done, warm=job.warm,
+                        check_elapsed=0.0 if job.check_t0 is None else time.monotonic() - job.check_t0)
+
+
+def run_check(job, user, data, filename, text, lang, consent, typo_on):
+    """The whole pipeline. Updates `job` for progress; returns the result page body or raises CheckError."""
     t0 = time.monotonic()
-    typo_on = typo == "on" or not typo_sent  # checkbox only posts when ticked; API calls default to on
     if lang not in LANGS:
         lang = "de-CH"
+    job.warm = WARM.is_set()
     ocr, kind, pages = False, "paste", None
-    if file is not None and file.filename:
-        data = file.file.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            return error("Die Datei ist zu gross (max. 20 MB).", 413)
+    if filename:
+        ext = Path(filename).suffix.lower()
+        job.kind = "pdf" if ext == ".pdf" else ("image" if ext in IMAGE_EXT else ext.lstrip(".") or "txt")
+        if job.kind == "image":
+            job.pages_total = 1
+    else:
+        job.words = len((text or "").split())
+    if not llm_reachable():
+        job.ki = "error"
+    job.est_total = remaining(job)
+    if filename:
+        def on_page(done, total, page_ocr):
+            job.pages_total, job.pages_done = total, done
+            if page_ocr is not None and job.kind in ("pdf", "pdf-text", "pdf-ocr"):
+                job.kind = "pdf-ocr" if page_ocr or job.kind == "pdf-ocr" else "pdf-text"
+            job.ocr_elapsed = time.monotonic() - t0
+            if done == 0 and total:
+                job.est_total = remaining(job)
         with BUSY, tempfile.TemporaryDirectory(prefix="sc-") as tmp:
-            p = Path(tmp) / ("upload" + Path(file.filename).suffix.lower())
+            p = Path(tmp) / ("upload" + Path(filename).suffix.lower())
             p.write_bytes(data)
             del data
             try:
-                res = extract(p, file.filename)
+                res = extract(p, filename, on_page)
             except ExtractError as e:
-                return error(str(e), 422)
+                raise CheckError(str(e), 422)
         text, ocr, kind, pages = res.text, res.ocr, res.kind, res.pages
+        job.kind = kind
     t_extract = time.monotonic() - t0
     text = (text or "").replace("\r\n", "\n").strip()
+    job.words, job.extract_done = len(text.split()), True
     if not text:
-        return error("Bitte eine Datei hochladen oder Text einfügen. "
-                     "(Falls eine Datei hochgeladen wurde: es konnte kein Text darin gefunden werden.)", 400)
+        raise CheckError("Bitte eine Datei hochladen oder Text einfügen. "
+                         "(Falls eine Datei hochgeladen wurde: es konnte kein Text darin gefunden werden.)", 400)
     if len(text) > MAX_CHARS:
-        return error("Der Text ist zu lang (max. 200 000 Zeichen).", 413)
+        raise CheckError("Der Text ist zu lang (max. 200 000 Zeichen).", 413)
+
+    timings = {}
+
     def timed_ai():
         t = time.monotonic()
         try:
+            if job.ki == "error":
+                raise LLMUnavailable()
             return ai_check(text, lang)
         finally:
             timings["llm"] = time.monotonic() - t
 
-    timings = {}
+    job.check_t0 = time.monotonic()
     ai_future = POOL.submit(timed_ai)  # runs in parallel with LanguageTool
     t_lt = time.monotonic()
     try:
@@ -270,27 +343,130 @@ def check_route(request: Request, file: UploadFile | None = File(None), text: st
         t_lt = time.monotonic() - t_lt
     except (httpx.HTTPError, OSError):
         ai_future.cancel()
-        return error("Die Rechtschreibprüfung ist gerade nicht erreichbar. Bitte in einer Minute nochmals versuchen.", 503)
+        raise CheckError("Die Rechtschreibprüfung ist gerade nicht erreichbar. "
+                         "Bitte in einer Minute nochmals versuchen.", 503)
+    job.lt_done, job.warm = True, True
     ai_note, llm_ok = "", None
     try:
         ai = ai_future.result()
         if ai is not None:
             matches = merge(matches, ai)
-            llm_ok = 1
+            llm_ok, job.ki = 1, "done"
+        else:
+            job.ki = "skip"
     except Exception:  # LLMUnavailable, timeouts, anything: fall back to LanguageTool only
-        llm_ok = 0
+        llm_ok, job.ki = 0, "error"
         ai_note = ('<div class="note">KI-Prüfung momentan nicht verfügbar – '
                    'angezeigt werden nur die Ergebnisse der Regelprüfung.</div>')
 
     report = render_report(text, matches, ocr, lang, ai_note)
-    record_check(request, text, matches, kind, pages, lang, t_extract, t_lt, timings.get("llm"),
-                 time.monotonic() - t0, llm_ok, consent == "on", typo_on)
+    record_check(user, text, matches, kind, pages, lang, t_extract, t_lt, timings.get("llm"),
+                 time.monotonic() - t0, llm_ok, consent, typo_on, job.est_total)
     standalone = (HERE / "index.html").read_text(encoding="utf-8").replace("{{BODY}}", report).replace("{{CHROME}}", "")
     b64 = base64.b64encode(standalone.encode("utf-8")).decode()
     actions = (f'<p class="actions"><a class="btn" download="Rechtschreibbericht.html" '
                f'href="data:text/html;charset=utf-8;base64,{b64}">Bericht herunterladen</a> '
                f'<a class="btn ghost" href="/">Neue Prüfung</a></p>')
-    return page(actions + report)
+    job.render_done = True
+    return actions + report
+
+
+def _read_upload(file):
+    if file is None or not file.filename:
+        return None, None
+    data = file.file.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise CheckError("Die Datei ist zu gross (max. 20 MB).", 413)
+    return data, file.filename
+
+
+@app.post("/check", response_class=HTMLResponse)
+def check_route(request: Request, file: UploadFile | None = File(None), text: str = Form(""),
+                lang: str = Form("de-CH"), consent: str = Form(""), typo: str = Form(""),
+                typo_sent: str = Form("")):
+    """Synchronous check (no-JS fallback)."""
+    typo_on = typo == "on" or not typo_sent  # checkbox only posts when ticked; API calls default to on
+    try:
+        data, filename = _read_upload(file)
+        return page(run_check(NoJob(), user_of(request), data, filename, text, lang, consent == "on", typo_on))
+    except CheckError as e:
+        return error(str(e), e.status)
+
+
+@app.post("/check/start")
+def check_start(request: Request, file: UploadFile | None = File(None), text: str = Form(""),
+                lang: str = Form("de-CH"), consent: str = Form(""), typo: str = Form(""),
+                typo_sent: str = Form("")):
+    typo_on = typo == "on" or not typo_sent
+    user = user_of(request)
+    try:
+        data, filename = _read_upload(file)
+    except CheckError as e:
+        return JSONResponse({"error": str(e)}, status_code=e.status)
+    try:
+        job = JOBS.create(user)
+    except TooManyJobs:
+        return JSONResponse({"error": "Es laufen bereits zu viele Prüfungen. Bitte kurz warten."}, status_code=429)
+
+    def work():
+        try:
+            job.finish(200, page(run_check(job, user, data, filename, text, lang, consent == "on", typo_on)).body)
+        except CheckError as e:
+            job.fail(str(e))
+        except Exception:
+            job.fail("Unerwarteter Fehler bei der Prüfung. Bitte nochmals versuchen.")
+
+    threading.Thread(target=work, daemon=True).start()
+    return JSONResponse({"id": job.id})
+
+
+STEP_LABELS = [("upload", "Hochladen"), ("extract", "Text auslesen"),
+               ("lt", "Rechtschreibung & Grammatik (LanguageTool)"), ("ki", "KI-Prüfung (Saraswati)"),
+               ("render", "Ergebnis aufbereiten")]
+
+
+def job_status(job):
+    ocr = job.kind in ("pdf", "pdf-ocr", "image")
+    extract_label = "Texterkennung (OCR)" if ocr else "Text auslesen"
+    if job.pages_total and job.kind.startswith("pdf"):
+        extract_label += f" – Seite {min(job.pages_done + (0 if job.extract_done else 1), job.pages_total)} von {job.pages_total}"
+    ki_state = {"pending": None, "done": "done", "skip": "skip", "error": "skip"}[job.ki]
+    ki_label = {"skip": "KI-Prüfung (ausgeschaltet)", "error": "KI-Prüfung (nicht verfügbar)"}.get(job.ki, STEP_LABELS[3][1])
+    states = {"upload": "done", "extract": "done" if job.extract_done else "active",
+              "lt": "done" if job.lt_done else ("active" if job.extract_done else "pending"),
+              "ki": ki_state or ("active" if job.extract_done else "pending"),
+              "render": "done" if job.render_done else (
+                  "active" if job.lt_done and job.ki != "pending" else "pending")}
+    labels = dict(STEP_LABELS, extract=extract_label, ki=ki_label)
+    if not job.warm and not job.lt_done:
+        labels["lt"] += " – startet gerade (bis 40 s)"
+    done = job.finished
+    elapsed = time.monotonic() - job.t0
+    rest = 0 if done else remaining(job)
+    active = next((k for k, _ in STEP_LABELS if states[k] == "active"), "render")
+    return {"stage": "done" if done else active, "stage_label": "Fertig" if done else labels[active],
+            "steps": [{"key": k, "label": labels[k], "state": states[k]} for k, _ in STEP_LABELS],
+            "pages_done": job.pages_done, "pages_total": job.pages_total, "elapsed": round(elapsed, 1),
+            "eta_seconds": round(rest, 1), "eta_label": "fertig" if done else eta_label(rest),
+            "percent": 100 if done else min(99, int(100 * elapsed / max(elapsed + rest, 0.1))),
+            "done": done, "error": job.error}
+
+
+@app.get("/check/status/{job_id}")
+def check_status(job_id: str, request: Request):
+    job = JOBS.get(job_id, user_of(request))
+    if job is None:
+        return JSONResponse({"error": "Prüfung nicht gefunden oder abgelaufen."}, status_code=404)
+    return JSONResponse(job_status(job))
+
+
+@app.get("/check/result/{job_id}", response_class=HTMLResponse)
+def check_result(job_id: str, request: Request):
+    res = JOBS.take_result(job_id, user_of(request))
+    if res is None:
+        return error("Das Ergebnis ist nicht mehr verfügbar (bereits angezeigt oder nach 10 Minuten gelöscht). "
+                     "Bitte nochmals prüfen.", 404)
+    return HTMLResponse(res[1], status_code=res[0])
 
 
 # ---------------------------------------------------------------- admin (operator only)
@@ -335,6 +511,9 @@ def admin(request: Request):
     ki_only = q("SELECT f.ts, c.user, f.before, f.flagged, f.after, f.suggestion, f.category FROM findings f "
                 "JOIN checks c ON c.id=f.check_id WHERE f.source='ki' ORDER BY f.id DESC LIMIT 100")
     texts = q("SELECT id, ts, user, text FROM texts ORDER BY id DESC LIMIT 100")
+    accuracy = q("SELECT input_type, COUNT(*), ROUND(AVG(est_total),1), ROUND(AVG(t_total),1), "
+                 "ROUND(AVG(ABS(est_total - t_total)),1), ROUND(AVG(t_total / NULLIF(est_total,0)),2) "
+                 "FROM checks WHERE est_total IS NOT NULL GROUP BY 1 ORDER BY 2 DESC")
     users = [r[0] for r in q("SELECT DISTINCT user FROM checks ORDER BY 1")]
 
     def ctx(rows):
@@ -359,6 +538,7 @@ Statistik nach {STATS_DAYS} Tagen. Export: {exports}</p>
 <h3>Prüfungen pro Tag und Person</h3>{_table(["Tag", "Person", "Prüfungen"], per_day)}
 <h3>Eingabearten</h3>{_table(["Art", "Anzahl", "Ø Wörter", "Ø Seiten"], types)}
 <h3>Dauer (Sekunden, Durchschnitt)</h3>{_table(["Art", "Extraktion/OCR", "Regelprüfung", "KI", "Total", "Max. Total"], timing)}
+<h3>Schätzgenauigkeit (Zeitschätzung vs. tatsächlich, Sekunden)</h3>{_table(["Art", "Anzahl", "Ø geschätzt", "Ø tatsächlich", "Ø Abweichung", "Faktor tatsächlich/geschätzt"], accuracy)}
 <h3>Häufigste markierte Stellen</h3>{_table(["Stelle", "Quelle", "Anzahl", "Vorschlag"], top_words)}
 <h3>Häufigste Regeln</h3>{_table(["Regel", "Kategorie", "Quelle", "Anzahl"], top_rules)}
 <h3>Nur von der KI gefunden (neueste 100)</h3>{_table(["Zeit", "Person", "Kontext", "Vorschlag", "Kategorie"], ctx(ki_only))}
